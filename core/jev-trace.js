@@ -3,7 +3,7 @@ import { GENRE_AUDIT_CODES, GENRE_AUDIT_RESPONSE_LIMIT } from './constants.js';
 const choices = new Set(['present', 'stable', 'weak', 'drifted', 'biased', 'attention', 'na', 'dormant', 'context_missing', 'conflict']);
 const routes = new Set(['confirmed_problem', 'confirmed_underuse', 'clear_positive_evidence', 'no_opportunity',
     'essential_context_missing', 'conflicting_observations', 'insufficient_positive_evidence', 'no_applicable_observations']);
-const verdicts = new Set(['yes', 'no', 'justified', 'temporary', 'no_opportunity', 'uncertain']);
+const verdicts = new Set(['yes', 'no', 'justified', 'temporary', 'no_opportunity', 'uncertain', 'context_missing']);
 const unit = value => typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : null;
 const replies = value => [...new Set(Array.isArray(value) ? value.filter(n => Number.isSafeInteger(n) && n >= 1 && n <= GENRE_AUDIT_RESPONSE_LIMIT) : [])].sort((a, b) => a - b);
 

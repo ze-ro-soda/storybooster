@@ -2,11 +2,11 @@ import { normalizeStoredUnderuseEvidence, normalizeStoredUnderuseReplyIds } from
 import { normalizeJevDecisionTrace } from './jev-trace.js';
 import { normalizeAuditAnalysis, normalizeAuditComparison, normalizeAuditHistory, markAuditHistoryApplied } from './audit-history.js';
 // StoryBooster: core/storage.js
-import { CHARACTER_BASELINE_CORRECTION_CODES, CHARACTER_BASELINE_FIELDS, CHARACTER_BASELINE_FIELD_ID_SET, CHARACTER_BASELINE_FIELD_MAX_CHARS, CHARACTER_BASELINE_VERSION_LABEL_MAX_CHARS, CHARACTER_BOOST_ANCHOR_MAX_CHARS, CHARACTER_BOOST_CORRECTION_CODES, CHARACTER_CORRECTION_FIELD_FALLBACKS, DEFAULT_AUDIT_INTERVAL, DEFAULT_GENRES, DEFAULT_PLOT_MAX_TOKENS, EVENT_CATEGORIES, GENRE_AUDIT_CODES, GENRE_AUDIT_RESPONSE_LIMIT, MAX_AUDIT_INTERVAL, MAX_CHARACTER_BASELINE_VERSIONS, MAX_PLOT_HISTORY, MAX_PLOT_MAX_TOKENS, MIN_AUDIT_INTERVAL, MIN_PLOT_MAX_TOKENS, MODULE_NAME } from "./constants.js";
+import { CHARACTER_BASELINE_CORRECTION_CODES, CHARACTER_BASELINE_FIELDS, CHARACTER_BASELINE_FIELD_ID_SET, CHARACTER_BASELINE_FIELD_MAX_CHARS, CHARACTER_BASELINE_VERSION_LABEL_MAX_CHARS, CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS, CHARACTER_BOOST_ANCHOR_MAX_CHARS, CHARACTER_BOOST_CORRECTION_CODES, CHARACTER_CORRECTION_FIELD_FALLBACKS, DEFAULT_AUDIT_INTERVAL, DEFAULT_GENRES, DEFAULT_PLOT_MAX_TOKENS, EVENT_CATEGORIES, GENRE_AUDIT_CODES, GENRE_AUDIT_RESPONSE_LIMIT, MAX_AUDIT_INTERVAL, MAX_CHARACTER_BASELINE_VERSIONS, MAX_PLOT_HISTORY, MAX_PLOT_MAX_TOKENS, MIN_AUDIT_INTERVAL, MIN_PLOT_MAX_TOKENS, MODULE_NAME } from "./constants.js";
 import { isUnstartedRoleplay, getCurrentCharacterIdentity, getCurrentChatId, getLatestAssistantMessageId, resolveRoleMacrosForDisplay, snapshotCurrentChatMessages } from "./context.js";
 import { preparedChatStates, preparedGenreAnchors, preparedModuleSettings } from "./runtime.js";
 import { extension_settings, saveSettingsDebounced } from "./sillytavern.js";
-import { normalizeCharacterCorrectionText } from "./text.js";
+import { hashStableText, normalizeCharacterCorrectionText, normalizeStoredAuditReason } from "./text.js";
 import { invalidateCharacterAuditState } from './character-audit-state.js';
 
 export function normalizeAuditCorrections(value, codes = []) {
@@ -622,7 +622,7 @@ function normalizeCharacterBaseline(entry) {
             entry.boostAnchorDisplay || entry.boostAnchor || ""
         )
             .trim()
-            .slice(0, CHARACTER_BOOST_ANCHOR_MAX_CHARS),
+            .slice(0, CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS),
         boostAnchorDisplayLanguage: ["ko", "en"].includes(
             entry.boostAnchorDisplayLanguage
         )
@@ -1317,10 +1317,7 @@ function normalizeGenreAuditRecord(record) {
         reasons: Object.fromEntries(
             GENRE_AUDIT_CODES.map((code) => [
                 code,
-                String(record.reasons?.[code] || "")
-                    .replace(/\s+/g, " ")
-                    .trim()
-                    .slice(0, 300),
+                normalizeStoredAuditReason(record.reasons?.[code]),
             ])
         ),
         correctionCodes: Array.isArray(record.correctionCodes)
@@ -1598,6 +1595,24 @@ function reconcilePendingAuditRecords(anchor) {
             record.appliedMessageId = null;
         }
     });
+}
+
+// Called only after the audit's snapshot and correction revision are verified.
+export function scheduleAuditCorrection(anchor, result, characterBaseline, auditStatus) {
+    const { correctionCodes, correctionText, correctionByCode, characterFocusFields } = result;
+    anchor.correctionCodes = correctionCodes;
+    anchor.correctionText = correctionText;
+    anchor.correctionByCode = normalizeAuditCorrections(correctionByCode, correctionCodes);
+    anchor.correctionFieldIds = characterFocusFields;
+    anchor.correctionCharacterBaselineHash = correctionCodes.some(
+        (code) => CHARACTER_BOOST_CORRECTION_CODES.has(code)
+    ) ? hashStableText(String(characterBaseline || "")) : "";
+    anchor.correctionRemaining = correctionCodes.length ? 1 : 0;
+    anchor.correctionAppliedMessageId = null;
+    anchor.correctionArmedRevision = 0;
+    anchor.auditStatus = auditStatus;
+    bumpCorrectionRevision(anchor);
+    reconcilePendingAuditRecords(anchor);
 }
 
 // @source-order 264

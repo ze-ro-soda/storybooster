@@ -2,7 +2,7 @@ import { recordAutomaticPlotTrace } from "./automatic-plot-trace.js";
 import { runtime } from './runtime.js';
 import { PLOT_PROMPT_KEY } from './constants.js';
 import { extension_prompt_types, setExtensionPrompt, saveSettingsDebounced } from './sillytavern.js';
-import { getBoosterElement } from './dom.js';
+import { refreshAutomaticPlotStatus } from './ui-hooks.js';
 
 const CONTEXT_CANCELLATION_REASONS = new Set(['chat_changed', 'key_changed', 'generation_stopped', 'profile_changed', 'language_changed']);
 
@@ -36,10 +36,7 @@ export function cancelAutomaticPlot(reason = 'plot_state_changed') {
     if (prefs && ['observing', 'preparing', 'ready'].includes(prefs.status)) {
         prefs.status = 'idle'; prefs.lastDecision = '';
         saveSettingsDebounced();
-        const status = getBoosterElement('rp-automatic-plot-status');
-        if (status) { status.textContent = ''; status.hidden = true; }
     }
     automaticPlotRuntime.state = null;
-    const cancel = getBoosterElement('rp-automatic-plot-cancel');
-    if (cancel) { cancel.hidden = true; cancel.disabled = true; }
+    refreshAutomaticPlotStatus();
 }

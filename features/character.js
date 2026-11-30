@@ -1,7 +1,7 @@
 import { rememberChatPreferences } from '../core/chat-preferences.js';
 // StoryBooster: features/character.js
 import { createCharacterNoticeController } from '../core/character-card-notice.js';
-import { CHARACTER_BASELINE_AUTOSAVE_DELAY, CHARACTER_BASELINE_FIELDS, CHARACTER_BASELINE_FIELD_MAX_CHARS, CHARACTER_BASELINE_VERSION_LABEL_MAX_CHARS, CHARACTER_BOOST_ANCHOR_MAX_CHARS, CHARACTER_CARD_INPUT_MAX_CHARS, CHARACTER_REVISION_ASSISTANT_REPLIES, CHARACTER_REVISION_NOTE_MAX_CHARS, CHARACTER_REVISION_TRANSCRIPT_MAX_CHARS, MAX_CHARACTER_BASELINE_VERSIONS, MODULE_NAME, PLOT_MESSAGE_MAX_CHARS } from "../core/constants.js";
+import { CHARACTER_BASELINE_AUTOSAVE_DELAY, CHARACTER_BASELINE_FIELDS, CHARACTER_BASELINE_FIELD_MAX_CHARS, CHARACTER_BASELINE_VERSION_LABEL_MAX_CHARS, CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS, CHARACTER_BOOST_ANCHOR_MAX_CHARS, CHARACTER_CARD_INPUT_MAX_CHARS, CHARACTER_REVISION_ASSISTANT_REPLIES, CHARACTER_REVISION_NOTE_MAX_CHARS, CHARACTER_REVISION_TRANSCRIPT_MAX_CHARS, MAX_CHARACTER_BASELINE_VERSIONS, MODULE_NAME, PLOT_MESSAGE_MAX_CHARS } from "../core/constants.js";
 import { createOperationContextSnapshot, getCurrentCharacterIdentity, getCurrentChatId, getRoleplayTranscript, isOperationContextCurrentCharacter, isOperationContextCurrentChat, resolveRoleMacrosForDisplay, snapshotCurrentChatMessages } from "../core/context.js";
 import { createOperationDiagnostic, recordStoryBoosterError, updateOperationDiagnosticConnection } from "../core/diagnostics.js";
 import { getActiveBoosterPopupRoot, getBoosterElement, getBoosterElements } from "../core/dom.js";
@@ -9,7 +9,7 @@ import { generateStructuredAnalysis, requestStructuredJsonWithCompatibility, res
 import { extractJsonObject, extractTextFromGenerationData, parseJsonOrTaggedPayload, requireStructuredTextFields } from "../core/responses.js";
 import { characterBaselineAutosaveTimers, characterBaselinePendingTasks, characterBaselineRevisionProposals } from "../core/runtime.js";
 import { saveSettingsDebounced } from "../core/sillytavern.js";
-import { createCharacterBaselineVersion, createEmptyCharacterBaseline, ensureCharacterBoostState, ensureChatState, ensureGenreAnchorState, ensureModuleSettings, getCharacterBaselineVersion, getCharacterBaselineVersionOptions, getCharacterBaselineVersionStore, getCharacterCardChangeStatus, getCurrentCharacterBaseline, getGlobalAuditInterval, isBoosterFeatureEnabled, normalizeCharacterBaseline, serializeCharacterBaseline, writeCharacterBaselineVersion } from "../core/storage.js";
+import { createCharacterBaselineVersion, createEmptyCharacterBaseline, ensureCharacterBoostState, ensureChatState, ensureGenreAnchorState, ensureModuleSettings, getCharacterBaselineVersion, getCharacterBaselineVersionOptions, getCharacterBaselineVersionStore, getCharacterCardChangeStatus, getCharacterAnchorDisplayValue, getCurrentCharacterBaseline, getGlobalAuditInterval, isBoosterFeatureEnabled, normalizeCharacterBaseline, serializeCharacterBaseline, writeCharacterBaselineVersion } from "../core/storage.js";
 import { safelyUpdateCharacterBoosterPanel, safelyUpdateGenreAnchorPanel, updateCharacterBaselineActionStates } from "../core/ui-hooks.js";
 import { safelyUpdateGenrePrompt } from "./audit.js";
 import { invalidateCharacterAuditState } from '../core/character-audit-state.js';
@@ -262,13 +262,11 @@ function getCharacterBoostAnchorRequirements(
     outputLanguage = ensureModuleSettings().outputLanguage
 ) {
     return [
-        `Write boost_anchor in grammatical English as a synthesized character-specific reminder, usually 70 to 110 words and never more than ${Math.min(700, CHARACTER_BOOST_ANCHOR_MAX_CHARS)} characters.`,
-        "Prioritize only supported distinctions: the character's defining tension, behaviorally relevant values or boundaries, decision logic and action triggers, speech or emotional signature, and relationship-specific response pattern.",
-        "Do not list the baseline fields. Exclude appearance, biography, setting lore, and plot summary unless they directly govern recurring behavior.",
-        "Avoid absolute claims such as always, never, completely, or zero unless the baseline explicitly establishes them.",
-        "Do not add generic instructions about agency, continuity, prose variety, or user control; those are supplied separately.",
+        `Write boost_anchor as a compact English reminder for the roleplay model. Usually stay within 700 characters; use extra space only for distinct, supported details that change how the character acts. Hard limit: ${CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS} characters.`,
+        "Lead with the defining tension and decision pattern. Describe when the character acts, refuses or changes course, what their voice sounds like, and how their response differs by relationship. Include only distinctions the baseline supports.",
+        "Leave out generic roleplay rules, field labels and background that does not affect recurring behavior. Keep qualifications and exceptions; do not turn tendencies into absolutes.",
         outputLanguage === "ko"
-            ? "Also write boost_anchor_display as a faithful natural Korean display version that preserves every point without adding interpretation."
+            ? `Also write boost_anchor_display as a faithful, natural Korean rendering with no added interpretation, at most ${CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS} characters.`
             : "",
     ]
         .filter(Boolean)
@@ -399,7 +397,7 @@ function getCharacterBaselineGenerationIssues(
     ) {
         issues.push("한국어 표시용 캐릭터 앵커");
     }
-    if (includeBoostAnchor && Math.max(parsed?.boost_anchor?.length || 0, outputLanguage === "ko" ? parsed?.boost_anchor_display?.length || 0 : 0) > CHARACTER_BOOST_ANCHOR_MAX_CHARS) issues.push("캐릭터 앵커 길이 초과");
+    if (includeBoostAnchor && Math.max(parsed?.boost_anchor?.length || 0, outputLanguage === "ko" ? parsed?.boost_anchor_display?.length || 0 : 0) > CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS) issues.push("캐릭터 앵커 길이 초과");
     return issues;
 }
 
@@ -573,8 +571,8 @@ function parseCharacterBoostAnchorResult(
                   .trim()
             : boostAnchor;
     const invalidFields = [];
-    if (boostAnchor.length < 30 || boostAnchor.length > CHARACTER_BOOST_ANCHOR_MAX_CHARS) invalidFields.push("boost_anchor");
-    if (outputLanguage === "ko" && (boostAnchorDisplay.length < 15 || boostAnchorDisplay.length > CHARACTER_BOOST_ANCHOR_MAX_CHARS)) {
+    if (boostAnchor.length < 30 || boostAnchor.length > CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS) invalidFields.push("boost_anchor");
+    if (outputLanguage === "ko" && (boostAnchorDisplay.length < 15 || boostAnchorDisplay.length > CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS)) {
         invalidFields.push("boost_anchor_display");
     }
     if (invalidFields.length) {
@@ -1710,7 +1708,8 @@ function saveCharacterBoostAnchor(
         .trim();
     const visibleText = String(displayText || text)
         .trim();
-    if (!text || !visibleText || Math.max(text.length, visibleText.length) > CHARACTER_BOOST_ANCHOR_MAX_CHARS) return false;
+    if (!text || !visibleText || text.length > CHARACTER_BOOST_ANCHOR_MAX_CHARS ||
+        visibleText.length > CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS) return false;
     baseline.boostAnchor = text;
     baseline.boostAnchorDisplay = visibleText;
     baseline.boostAnchorDisplayLanguage = ["ko", "en"].includes(displayLanguage)
@@ -1740,16 +1739,18 @@ function saveCharacterBoostAnchor(
     return true;
 }
 
+const HANGUL_IN_ANCHOR = /\p{Script=Hangul}/u;
+
 // @source-order 249
 async function convertCharacterAnchorDisplayToEnglish(displayText) {
-    if (displayText.length > CHARACTER_BOOST_ANCHOR_MAX_CHARS) throw new Error("입력 앵커가 글자 수 한도를 넘었습니다.");
+    if (displayText.length > CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS) throw new Error("입력 앵커가 글자 수 한도를 넘었습니다.");
     const conversionSettings = ensureModuleSettings();
     const operationContext = createOperationContextSnapshot({
         chatId: getCurrentChatId(),
         characterKey: getCurrentCharacterIdentity()?.key || "",
         profileId: conversionSettings.analysisProfileId,
         outputLanguage: conversionSettings.outputLanguage,
-        responseLength: 900,
+        responseLength: 1200,
     });
     const anchorConversionDiagnostic = createOperationDiagnostic({
         task: "character_anchor_translation",
@@ -1766,15 +1767,12 @@ async function convertCharacterAnchorDisplayToEnglish(displayText) {
     try {
         return await requestStructuredJsonWithCompatibility({
             prompt: [
-                "Convert the supplied user-edited Korean character anchor into a concise English roleplay instruction.",
-                "Preserve every character-specific trait, tension, value, boundary, motive, speech pattern, and relationship response. Do not add, soften, intensify, interpret, or omit content.",
+                "Convert the supplied user-edited character anchor containing Korean into a concise English roleplay instruction.",
+                "Preserve each character-specific trait, tension, value, boundary, motive, speech pattern, and relationship response. Shorten the phrasing while preserving meaning and emphasis. Do not add, omit, or reinterpret content. Keep existing English spellings and roleplay placeholders. Romanize Korean proper names when an English spelling is unavailable.",
                 `Use complete grammatical English and stay within ${CHARACTER_BOOST_ANCHOR_MAX_CHARS} characters.`,
                 'Return JSON only: {"boost_anchor":"English character-specific anchor"}.',
             ].join("\n"),
-            transcript: `<display_anchor>\n${String(displayText || "").slice(
-                0,
-                CHARACTER_BOOST_ANCHOR_MAX_CHARS
-            )}\n</display_anchor>`,
+            transcript: `<display_anchor>\n${displayText}\n</display_anchor>`,
             jsonSchema: {
                 name: "storybooster_character_anchor_conversion",
                 strict: true,
@@ -1797,10 +1795,10 @@ async function convertCharacterAnchorDisplayToEnglish(displayText) {
                 const text = requireStructuredTextFields(parsed, ["boost_anchor"]).boost_anchor
                     .trim();
                 if (text.length > CHARACTER_BOOST_ANCHOR_MAX_CHARS) throw new Error("영문 앵커가 글자 수 한도를 넘어 저장하지 않았습니다.");
-                if (text.length < 15) {
-                    const error = new Error(
-                        "영문 주입용 앵커가 지나치게 짧습니다."
-                    );
+                if (text.length < 15 || HANGUL_IN_ANCHOR.test(text)) {
+                    const error = new Error(HANGUL_IN_ANCHOR.test(text)
+                        ? "영문 앵커에 한글이 남아 있어 저장하지 않았습니다."
+                        : "영문 주입용 앵커가 지나치게 짧습니다.");
                     error.code = "STORYBOOSTER_INVALID_FIELDS";
                     error.invalidFields = ["boost_anchor"];
                     throw error;
@@ -1825,6 +1823,10 @@ function setCharacterBoostAnchorEditMode(editing) {
     const cancelButton = getBoosterElement("rp-character-boost-anchor-cancel");
     if (!textarea || !editButton || !saveButton || !cancelButton) return;
     if (editing) {
+        const baseline = getCurrentCharacterBaseline().baseline;
+        textarea.value = baseline?.boostAnchorDisplay
+            ? resolveRoleMacrosForDisplay(baseline.boostAnchorDisplay)
+            : textarea.value;
         textarea.dataset.originalValue = textarea.value;
         textarea.readOnly = false;
         textarea.classList.add("is-editing");
@@ -1834,6 +1836,7 @@ function setCharacterBoostAnchorEditMode(editing) {
         textarea.focus();
     } else {
         textarea.readOnly = true;
+        textarea.value = getCharacterAnchorDisplayValue(getCurrentCharacterBaseline().baseline);
         textarea.classList.remove("is-editing");
         editButton.hidden = false;
         saveButton.hidden = true;
@@ -1850,10 +1853,6 @@ function beginCharacterBoostAnchorEditing() {
 
 // @source-order 252
 function cancelCharacterBoostAnchorEditing() {
-    const textarea = getBoosterElement("rp-character-boost-anchor-text");
-    if (textarea && !textarea.readOnly) {
-        textarea.value = textarea.dataset.originalValue || "";
-    }
     setCharacterBoostAnchorEditMode(false);
 }
 
@@ -1862,9 +1861,11 @@ async function saveEditedCharacterBoostAnchor() {
     const textarea = getBoosterElement("rp-character-boost-anchor-text");
     const baselineState = getCurrentCharacterBaseline();
     if (!textarea || textarea.readOnly || !baselineState.identity) return;
+    const displayText = textarea.value.trim();
+    const language = HANGUL_IN_ANCHOR.test(displayText) ? "ko" : "en";
     const legacyCut = baselineState.baseline?.boostAnchor?.length === 700 &&
         !/[.!?]["')’”]*$/.test(baselineState.baseline.boostAnchor) &&
-        baselineState.baseline.boostAnchorDisplayLanguage === "ko" && ensureModuleSettings().outputLanguage === "ko";
+        baselineState.baseline.boostAnchorDisplayLanguage === "ko" && language === "ko";
     if (!legacyCut && textarea.value.trim() === String(textarea.dataset.originalValue ?? "").trim()) {
         setCharacterBoostAnchorEditMode(false);
         return;
@@ -1885,14 +1886,16 @@ async function saveEditedCharacterBoostAnchor() {
     const target = getCharacterEditTarget(textarea) || {
         identity: baselineState.identity,
         chatId: getCurrentChatId(),
+        versionId: baselineState.versionId,
     };
-    const displayText = textarea.value.trim();
-    if (displayText.length > CHARACTER_BOOST_ANCHOR_MAX_CHARS) { toastr?.warning?.(`입력한 앵커는 ${displayText.length}자입니다. ${CHARACTER_BOOST_ANCHOR_MAX_CHARS}자 이내로 줄여 주세요.`); return; }
+    if (displayText.length > CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS) {
+        toastr?.warning?.(`입력한 앵커는 ${displayText.length}자입니다. ${CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS}자 이내로 줄여 주세요.`);
+        return;
+    }
     if (!displayText) {
         toastr?.warning?.("캐릭터 앵커를 비워 둘 수 없습니다.");
         return;
     }
-    const language = ensureModuleSettings().outputLanguage;
     const identityKey = target.identity.key;
     if (characterBaselinePendingTasks.has(identityKey)) return;
     characterBaselinePendingTasks.set(identityKey, "anchor");

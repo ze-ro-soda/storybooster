@@ -7,6 +7,9 @@ export function registerUiHooks(next) {
     }
     callbacks = Object.freeze({ ...next });
 }
+export function refreshAutomaticPlotStatus() {
+    try { callbacks?.updateAutomaticPlotStatus?.(); } catch { /* Status rendering is optional. */ }
+}
 export function populateGenreSelectionControls(...args) {
     if (!callbacks) throw new Error('StoryBooster UI hooks are not initialized');
     return callbacks.populateGenreSelectionControls(...args);

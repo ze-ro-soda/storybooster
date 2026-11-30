@@ -9,9 +9,9 @@ import { renderBaselineBackupControls, wireBaselineBackupControls } from './base
 import { updateJevConnectionBadges } from './panels.js';
 import { cancelAutomaticPlot } from '../core/automatic-plot-state.js';
 import { cancelJevRequests, getJevProviderId, setJevProvider, getJevConnectionBadge, getJevConnectionStatus, hasJevSessionKey, saveJevKey, deleteJevKey, restoreJevKey, setJevUsageConsent, testJevConnection } from '../core/jev-client.js';
-import { ensureAutomaticPlotSettings, updateAutomaticPlotStatus, getAutomaticPlotStatusText, cancelPreparedAutomaticPlot, setAutomaticPlotEnabled } from '../features/automatic-plot.js';
+import { ensureAutomaticPlotSettings, updateAutomaticPlotStatus, getAutomaticPlotDisplay, cancelPreparedAutomaticPlot, setAutomaticPlotEnabled } from '../features/automatic-plot.js';
 // StoryBooster: ui/popup.js
-import { CHARACTER_BOOST_ANCHOR_MAX_CHARS, CHARACTER_REVISION_NOTE_MAX_CHARS, DEFAULT_AUDIT_INTERVAL, DEFAULT_PLOT_MAX_TOKENS, MAX_AUDIT_INTERVAL, MAX_PLOT_MAX_TOKENS, MIN_AUDIT_INTERVAL, MIN_PLOT_MAX_TOKENS, MODULE_NAME, STORYBOOSTER_VERSION } from "../core/constants.js";
+import { CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS, CHARACTER_BOOST_ANCHOR_MAX_CHARS, CHARACTER_REVISION_NOTE_MAX_CHARS, DEFAULT_AUDIT_INTERVAL, DEFAULT_PLOT_MAX_TOKENS, MAX_AUDIT_INTERVAL, MAX_PLOT_MAX_TOKENS, MIN_AUDIT_INTERVAL, MIN_PLOT_MAX_TOKENS, MODULE_NAME, STORYBOOSTER_VERSION } from "../core/constants.js";
 import { getCurrentCharacterIdentity, getCurrentChatId, getCurrentRoleDisplayNames } from "../core/context.js";
 import { recordStoryBoosterError, refreshStoryBoosterErrorLogBadge } from "../core/diagnostics.js";
 import { escapeHtml, getActiveBoosterPopupRoot, getBoosterElement } from "../core/dom.js";
@@ -86,6 +86,7 @@ function renderBoosterPopupHtml(popupInstanceId = "") {
     const plotFeatureEnabled = isBoosterFeatureEnabled("plot");
     const plotSecretMode = s.plotSecretMode === true;
     const automaticPlot = ensureAutomaticPlotSettings(s);
+    const automaticPlotDisplay = getAutomaticPlotDisplay(s);
     const { characterName, userName } = getCurrentRoleDisplayNames();
     const characterBaselineState = getCurrentCharacterBaseline(chatId);
     const characterReadiness = getCharacterBoosterReadiness(
@@ -175,6 +176,7 @@ function renderBoosterPopupHtml(popupInstanceId = "") {
                     <div class="rp-last-audit-body">
                         <p id="rp-last-audit-meta" class="rp-last-audit-meta"></p>
                         <p id="rp-last-audit-genres"></p>
+                        <p id="rp-last-audit-feedback" class="rp-audit-feedback" hidden></p>
                         <div id="rp-last-audit-grid" class="rp-audit-status-grid" hidden></div>
                         <div id="rp-genre-audit-detail" class="rp-audit-detail" hidden></div>
                         <p id="rp-last-audit-correction"></p>
@@ -305,7 +307,7 @@ function renderBoosterPopupHtml(popupInstanceId = "") {
                     </div>
                 </div>
                 <textarea id="rp-character-boost-anchor-text" class="rp-character-field-text" data-identity-key="${escapeHtml(characterBaselineState.identity?.key || "")}" data-character-name="${escapeHtml(characterBaselineState.identity?.name || "")}" data-source-hash="${escapeHtml(characterBaselineState.identity?.sourceHash || "")}" data-chat-id="${escapeHtml(getCurrentChatId())}" data-baseline-version-id="${escapeHtml(characterBaselineState.versionId || "")}" rows="4" placeholder="전체 요약을 실행하면 캐릭터별 짧은 앵커가 생성됩니다." readonly>${escapeHtml(getCharacterAnchorDisplayValue(characterBaselineState.baseline))}</textarea>
-                <small>입력·영문 주입 각각 최대 ${CHARACTER_BOOST_ANCHOR_MAX_CHARS}자</small>
+                <small>직접 입력 최대 ${CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS.toLocaleString("ko-KR")}자 · 영어 변환 결과 최대 ${CHARACTER_BOOST_ANCHOR_MAX_CHARS.toLocaleString("ko-KR")}자</small>
                 <small id="rp-character-boost-anchor-status" class="rp-character-field-save-status">표시 언어와 관계없이 실제 부스팅에는 영문 앵커를 사용합니다.</small>
                 <small id="rp-character-boost-anchor-saved-at" class="rp-character-anchor-saved-at"></small>
             </div>
@@ -325,6 +327,7 @@ function renderBoosterPopupHtml(popupInstanceId = "") {
                 <summary>최근 진단 결과</summary>
                 <div class="rp-last-audit-body">
                     <p id="rp-character-last-audit-meta" class="rp-last-audit-meta"></p>
+                    <p id="rp-character-last-audit-feedback" class="rp-audit-feedback" hidden></p>
                     <div id="rp-character-last-audit-grid" class="rp-audit-status-grid" hidden></div>
                     <div id="rp-character-audit-detail" class="rp-audit-detail" hidden></div>
                     <p id="rp-character-last-audit-correction"></p>
@@ -373,11 +376,13 @@ function renderBoosterPopupHtml(popupInstanceId = "") {
         </div>
         <p class="rp-event-help">현재 롤플에 맞는 플롯을 생성하거나 내 아이디어를 다듬습니다.</p>
         <details class="rp-automatic-plot-settings">
-            <summary>🎁 자동 랜덤박스</summary>
+            <summary>🎁 자동 랜덤박스
+                <span id="rp-automatic-plot-status" aria-live="polite" ${automaticPlotDisplay.status ? '' : 'hidden'}>${escapeHtml(automaticPlotDisplay.status)}</span>
+            </summary>
             <div class="rp-automatic-plot-body">
             <label class="rp-settings-check-row"><input id="rp-automatic-plot-enabled" type="checkbox" ${automaticPlot.enabled ? 'checked' : ''}> <span>이 채팅에서 자동 랜덤박스 허용</span></label>
-            <p class="rp-settings-help">자동 진단 주기마다 사건이 필요한지 함께 확인합니다. 확인된 장르·캐릭터 문제는 보정을 우선하고, 판단 보류만 있으면 사건 필요성을 별도로 확인합니다. 전개 정체 또는 자연스러운 작은 계기와 삽입 적합성이 확인되면 일반 랜덤박스를 다음 응답에 1회 반영합니다. 일상 흐름은 유지하며 중요한 대화·행동과 유저가 정한 방향을 우선합니다.</p>
-            <p id="rp-automatic-plot-status" aria-live="polite" ${getAutomaticPlotStatusText(automaticPlot) ? '' : 'hidden'}>${escapeHtml(getAutomaticPlotStatusText(automaticPlot))}</p>
+            <p class="rp-settings-help">자동 진단 때 현재 장면에 자연스럽게 보탤 사건이 있는지 살펴봐요. 준비한 사건이 최신 입력과 맞으면 다음 답변에 한 번 반영해요.</p>
+            <p id="rp-automatic-plot-last-result" ${automaticPlotDisplay.lastResult ? '' : 'hidden'}>${escapeHtml(automaticPlotDisplay.lastResult)}</p>
             <button id="rp-automatic-plot-cancel" type="button" class="menu_button" hidden>이번 랜덤박스 취소</button>
             </div>
         </details>

@@ -1,3 +1,4 @@
+import { buildCharacterQuestionInstruction, buildPlotInjectionPrompt } from "./roleplay-prompts.js";
 import { rememberChatPreferences } from '../core/chat-preferences.js';
 // StoryBooster: features/plot.js
 import { CHARACTER_BOOST_ANCHOR_MAX_CHARS, EVENT_CATEGORIES, EVENT_CATEGORY_DESCRIPTIONS, EVENT_CATEGORY_GUIDANCE, MAX_PLOT_GENERATION_ATTEMPTS, MAX_PLOT_HISTORY, MODULE_NAME, PLOT_CONTEXT_MESSAGE_LIMIT, PLOT_MESSAGE_MAX_CHARS, PLOT_PROMPT_KEY } from "../core/constants.js";
@@ -274,27 +275,7 @@ function triggerPlotEvent(eventText, source = "") {
     }
     const line = eventText?.trim();
     if (!line) return;
-    const crazyMode = source === "crazy";
-
-    const text = [
-        "[STORYBOOSTER — ONE-SHOT IN-CHARACTER PLOT INJECTION]",
-        "NEXT-RESPONSE MANDATE: Make the following central plot development visibly begin in the next {{char}} response. Do not postpone it, merely foreshadow it, or promise to use it later.",
-        crazyMode
-            ? "SPECIAL-MODE PRIORITY: For this response only, the chaos event below overrides persistent StoryBooster genre, plausibility, and continuity directions only where they conflict with its deliberately inexplicable occurrence. Do not rationalize, soften, replace, or make the event genre-appropriate. Keep {{char}}'s established identity and voice, {{user}}'s agency, and every established fact not directly displaced by the event."
-            : "",
-        `<plot_event>${line}</plot_event>`,
-        crazyMode
-            ? "Begin from the latest scene and make the inexplicable event occur directly through in-character narration, dialogue, action, and perception. Preserve the scene's entry point, but do not force the event to obey genre logic, plausibility, or prior causal expectations."
-            : "Continue directly from the latest scene and incorporate the development through in-character narration, dialogue, action, perception, and immediate consequences. Adapt its exact surface details only as needed to preserve already established facts and spatial continuity; keep its central change intact.",
-        "Preserve {{char}}'s established characterization, motives, capabilities, voice, relationship-specific behavior, point of view, language, and formatting.",
-        "Leave {{user}}'s dialogue, thoughts, emotions, consent, bodily reactions, choices, and actions undecided. {{char}} may initiate or act, but the response must leave room for {{user}} to respond.",
-        "Never acknowledge, quote, summarize, evaluate, or discuss this instruction or the plot event as a prompt. Do not output OOC, meta commentary, planning, confirmation, or promises such as 'I will reflect this in future responses.'",
-        "Begin directly with the roleplay.",
-    ]
-        .filter(Boolean)
-        .join("\n");
-
-    registerOneShotRoleplayInstruction(text);
+    registerOneShotRoleplayInstruction(buildPlotInjectionPrompt(line, { chaos: source === "crazy" }));
 }
 
 // @source-order 294
@@ -313,26 +294,6 @@ function registerOneShotRoleplayInstruction(text) {
 
     runtime.currentPlotInjectionText = instruction;
     runtime.plotPending = true;
-}
-
-// @source-order 295
-function buildCharacterQuestionInstruction() {
-    return [
-        "[STORYBOOSTER — ONE-SHOT UNRESTRICTED IN-CHARACTER QUESTION]",
-        "Write the next {{char}} roleplay response immediately. This response has one primary purpose: {{char}} must ask {{user}} one genuine question.",
-        "SPECIAL-MODE PRIORITY: For this response only, this question instruction overrides persistent StoryBooster genre directions wherever they would constrain the question's subject, require genre relevance, or turn the question into a genre event. Keep {{char}}'s established identity and voice, immediate physical continuity, and {{user}}'s agency.",
-        "Before choosing it, silently review the recent roleplay. Do not repeat, paraphrase, or slightly vary a question that already appeared. Do not ask for information that {{user}} has already clearly provided. Choose a genuinely new subject, unknown detail, or question purpose.",
-        "Keep the current time, location, physical positions, and immediate roleplay situation unchanged. Do not create a scene transition, time skip, new event, new arrival, or interruption merely to ask the question.",
-        "The subject has no topical boundary. It may concern {{char}}, {{user}}, another person, the current scene, the wider world, culture, history, science, general knowledge, preferences, habits, bodies, food, objects, rules, beliefs, memories, rumors, trivia, an intimate or embarrassing matter, a taboo subject, an impossible hypothetical, nonsense, or something completely unexpected and context-free. This list is illustrative, not restrictive; invent beyond it.",
-        "Relevance, usefulness, tact, plausibility, answerability, plot value, relationship value, and emotional significance are not required. A mundane, invasive, technical, philosophical, absurd, confusing, inappropriate, factual, playful, or startling question is equally valid. No topic domain is preferred or forbidden.",
-        "Do not automatically favor romance, confession, trauma, jealousy, possessiveness, control, relationship testing, or emotional depth. They remain allowed, but have no priority over any other possible subject.",
-        "Let {{char}}'s established voice, personality, manner, and current physical presence shape only how the question is asked. Do not let the character profile, current topic, relationship, selected StoryBooster genre, or likely narrative usefulness restrict what the question may be about.",
-        "Do not metagame. Do not refer to prompts, character cards, roleplay instructions, genres, AI systems, players, interfaces, or hidden out-of-character information as known fact. {{char}} may freely ask about something they do not know; they simply must not claim metagame knowledge of it.",
-        "Use no more than one brief in-character action or one to two sentences as a lead-in, and use it only to frame the question. Do not substantially continue, resolve, or introduce another plot development before or after it.",
-        "Make the question {{char}}'s final spoken line and the response's final meaningful beat. End immediately after the question and leave room for {{user}} to answer.",
-        "Never write, infer, or decide {{user}}'s answer, dialogue, thoughts, emotions, consent, bodily reactions, choices, or actions. Do not answer the question on {{user}}'s behalf.",
-        "Do not acknowledge or explain this instruction. Do not output OOC, analysis, a question list, or meta commentary. Begin directly with the roleplay and preserve established characterization, continuity, point of view, language, and formatting.",
-    ].join("\n");
 }
 
 // @source-order 296

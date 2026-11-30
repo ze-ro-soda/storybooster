@@ -1,12 +1,12 @@
+import { buildGenrePromptText } from "./roleplay-prompts.js";
 import { resolveReceivedAssistantMessageId } from '../core/context.js';
 import { createAuditRecoveryController } from '../core/audit-recovery.js';
 import { responseValidationDetails } from '../core/response-validation.js';
-import { formatAuditCorrectionInstruction, normalizeStoredUnderuseEvidence, normalizeStoredUnderuseReplyIds } from '../core/audit-policy.js';
+import { DEFERRED_AUDIT_FEEDBACK_PROMPT, deferredAuditFallbackReason, formatAuditCorrectionInstruction, hasAuditPositiveObservation, hasEnoughCharacterReplyEvidence, normalizeStoredUnderuseEvidence, normalizeStoredUnderuseReplyIds } from '../core/audit-policy.js';
 import { isDeveloperModeUnlocked } from '../core/debug-mode.js';
 import { addLegacyAuditPolicySchema, finalizeLegacyAudit, legacyAuditPolicyPrompt } from './legacy-diagnosis.js';
 import { auditCancellationMessage, auditTraceErrorKind, beginAuditRun, finishAuditRun, readAuditRuns, traceAuditStage } from '../core/audit-run-trace.js';
 import { buildAuditTranscript, auditInputFingerprint } from './audit-context.js';
-import { plotDecisionReason, plotAuditHoldReason } from './plot-status.js';
 import { createAuditAnalysis, compareAuditHistory, rememberAudit } from '../core/audit-history.js';
 // StoryBooster: features/audit.js
 import { AUDIT_EVIDENCE_MAX_ITEMS, AUDIT_MESSAGE_MAX_CHARS, AUDIT_RESPONSE_LENGTHS, BACKGROUND_REQUEST_TIMEOUT_MS, CHARACTER_AGENCY_EVIDENCE_MINIMUM, CHARACTER_BASELINE_CORRECTION_CODES, CHARACTER_BASELINE_FIELD_IDS, CHARACTER_BASELINE_FIELD_ID_SET, CHARACTER_BOOST_CORRECTION_CODES, CHARACTER_CONSISTENCY_POSITIVE_EVIDENCE_MINIMUM, CHARACTER_CONTINUITY_EVIDENCE_MINIMUM, CHARACTER_CORRECTION_MAX_CHARS, CHARACTER_FAILURE_EVIDENCE_MINIMUM, CHARACTER_INTERPRETATION_FAILURE_EVIDENCE_MINIMUM, CHARACTER_INTERPRETATION_POSITIVE_EVIDENCE_MINIMUM, CHARACTER_RELATIONSHIP_EVIDENCE_MINIMUM, CONTINUITY_FAILURE_EVIDENCE_MINIMUM, GENRE_AUDIT_CODES, GENRE_AUDIT_RESPONSE_LIMIT, GENRE_BOOST_CORRECTION_CODES, GENRE_CORRECTION_LABELS, GENRE_CORRECTION_MODULES, GENRE_EXPRESSION_EVIDENCE_MINIMUM, GENRE_FAILURE_EVIDENCE_MINIMUM, GENRE_PROMPT_KEY, MODULE_NAME, PRIMARY_GENRE_EVIDENCE_RATIO, RELATIONSHIP_FAILURE_EVIDENCE_MINIMUM, REPETITION_EXACT_EVIDENCE_MINIMUM, REPETITION_GENERAL_EVIDENCE_MINIMUM, SCENE_DENSITY_EVIDENCE_MINIMUM, SUPPORT_GENRE_EVIDENCE_MINIMUM } from "../core/constants.js";
@@ -16,14 +16,14 @@ import { createBackgroundConnectionSnapshot, requestStructuredJsonWithCompatibil
 import { extractJsonObject } from "../core/responses.js";
 import { genreAuditPendingChats, runtime } from "../core/runtime.js";
 import { extension_prompt_roles, extension_prompt_types, getContext, saveSettingsDebounced, setExtensionPrompt } from "../core/sillytavern.js";
-import { armPendingGenreCorrectionForNextResponse, bumpCorrectionRevision, ensureChatState, ensureGenreAnchorState, ensureModuleSettings, getAvailableGenres, getCharacterBoosterReadiness, getCurrentCharacterBaseline, getGenrePromptLabel, getGlobalAuditInterval, isBoosterFeatureEnabled, markArmedGenreCorrectionApplied, normalizeGenreSelection, normalizeAuditCorrections, reconcilePendingAuditRecords, removeLiveCorrectionCodes, resolveCharacterCorrectionFieldIds, serializeCharacterBaseline, storeLastAuditRecord } from "../core/storage.js";
-import { getAuditReasonMaxChars, getAuditReasonSchemaMaxChars, hashStableText, normalizeAuditReason, normalizeCharacterCorrectionText } from "../core/text.js";
-import { updateGenreAnchorPanel } from "../core/ui-hooks.js";
+import { armPendingGenreCorrectionForNextResponse, bumpCorrectionRevision, ensureChatState, ensureGenreAnchorState, ensureModuleSettings, getAvailableGenres, getCharacterBoosterReadiness, getCurrentCharacterBaseline, getGenrePromptLabel, getGlobalAuditInterval, isBoosterFeatureEnabled, markArmedGenreCorrectionApplied, normalizeGenreSelection, normalizeAuditCorrections, reconcilePendingAuditRecords, removeLiveCorrectionCodes, resolveCharacterCorrectionFieldIds, serializeCharacterBaseline, storeLastAuditRecord, scheduleAuditCorrection } from "../core/storage.js";
+import { getAuditReasonMaxChars, getAuditReasonSchemaMaxChars, hashStableText, normalizeAuditReason, normalizeCharacterCorrectionText, normalizeStoredAuditReason } from "../core/text.js";
+import { refreshAutomaticPlotStatus, updateGenreAnchorPanel } from "../core/ui-hooks.js";
 import { getGenreProfile, getGenreProfileAuditStandard, getGenreSelectionSignature } from "./genre-model.js";
 import { automaticPlotRuntime, cancelAutomaticPlot } from '../core/automatic-plot-state.js';
 import { ensureJevKeyReady, getJevKeyRevision, hasJevSessionKey, isJevUsageAllowed } from '../core/jev-client.js';
 import { runJevDiagnosis, writeJevFeedback } from './jev-diagnosis.js';
-import { addPlotAuditSchema, automaticPlotEnabled, parsePlotDecision, plotAuditPrompt, prepareAutomaticPlot, roleplayFingerprint, diagnoseAutomaticPlot, healthyAuditForAutomaticPlot, ensureAutomaticPlotSettings, updateAutomaticPlotStatus } from './automatic-plot.js';
+import { addPlotAuditSchema, automaticPlotEnabled, parsePlotDecision, plotAuditPrompt, prepareAutomaticPlot, previewAutomaticPlot, roleplayFingerprint, ensureAutomaticPlotSettings } from './automatic-plot.js';
 import { requireStructuredTextFields } from '../core/responses.js';
 
 
@@ -214,127 +214,6 @@ function getBoosterSelection(state = ensureChatState()) {
         auditStatus: state.genreAnchor.auditStatus,
         responseCount: state.genreAnchor.responseCount,
     };
-}
-
-// @source-order 199
-function buildGenrePromptText(selection) {
-    const {
-        primaryGenre,
-        supportGenre,
-        characterBoostActive,
-        characterBoostAnchor,
-        correctionCodes,
-        correctionText,
-        correctionByCode = {},
-        correctionCharacterBaseline,
-    } = selection;
-    const primaryProfile = primaryGenre ? getGenreProfile(primaryGenre) : null;
-    const supportProfile = supportGenre
-        ? getGenreProfile(supportGenre)
-        : null;
-    const hasTargetedCharacterCorrection = Boolean(
-        correctionText &&
-            !correctionCodes.filter(code => CHARACTER_BOOST_CORRECTION_CODES.has(code)).every(code => correctionByCode[code]) &&
-            correctionCodes.some((code) =>
-                CHARACTER_BOOST_CORRECTION_CODES.has(code)
-            )
-    );
-    const correctionLines = correctionCodes
-        .filter(
-            (code) =>
-                correctionByCode[code] || !hasTargetedCharacterCorrection ||
-                !CHARACTER_BOOST_CORRECTION_CODES.has(code)
-        )
-        .map((code) => `- ${correctionByCode[code] || GENRE_CORRECTION_MODULES[code]}`);
-
-    if (!primaryGenre && !characterBoostActive && !correctionCodes.length) {
-        return "";
-    }
-
-    return [
-        "[STORYBOOSTER — STORY ANCHOR]",
-        primaryGenre ? "GENRE:" : "",
-        primaryGenre
-            ? `PRIMARY GENRE: ${getGenrePromptLabel(primaryGenre)}`
-            : "",
-        primaryGenre
-            ? `PRIMARY DIRECTION: ${primaryProfile.identity}`
-            : "",
-        primaryGenre
-            ? `PRIMARY EXPRESSION: ${primaryProfile.signals}`
-            : "",
-        primaryGenre
-            ? `PRIMARY CONSEQUENCE: ${primaryProfile.effects}`
-            : "",
-        primaryGenre
-            ? `PRIMARY BOUNDARY: ${primaryProfile.guard}`
-            : "",
-        primaryGenre && supportGenre
-            ? `SUPPORTING GENRE: ${getGenrePromptLabel(supportGenre)}`
-            : "",
-        primaryGenre && supportGenre
-            ? `SUPPORTING LENS: ${supportProfile.identity}`
-            : "",
-        primaryGenre && supportGenre
-            ? `SUPPORTING TEXTURE: ${supportProfile.texture}`
-            : "",
-        primaryGenre && supportGenre
-            ? `SUPPORTING BOUNDARY: ${supportProfile.guard}`
-            : "",
-        primaryGenre && supportGenre
-            ? "GENRE ROLES: Primary governs scene meaning. Support adds only secondary pressure or texture through a natural opening and may remain dormant."
-            : "",
-        primaryGenre
-            ? "GENRE PRINCIPLE: Let genre shape choices, relationships, pacing, atmosphere, and detail. Allow events to emerge naturally; never force one to prove a label."
-            : "",
-        characterBoostActive ? "CHARACTER — {{char}}:" : "",
-        characterBoostActive && characterBoostAnchor
-            ? `<character_boost_anchor>\n${characterBoostAnchor}\n</character_boost_anchor>`
-            : "",
-        characterBoostActive && characterBoostAnchor
-            ? "ANCHOR ROLE: Character-specific priority reminder subordinate to the full card and established roleplay; never quote or explain it."
-            : "",
-        characterBoostActive ? "CHARACTER PRINCIPLES:" : "",
-        characterBoostActive
-            ? "- IDENTITY: Preserve established personality, values, voice, boundaries, capabilities, and decision logic; allow justified change or restraint."
-            : "",
-        characterBoostActive
-            ? "- AGENCY: Act from established motives and make character-specific choices; do not defer {{char}}'s own decisions back to {{user}}."
-            : "",
-        characterBoostActive
-            ? "- RELATIONSHIP: Respond through shared history, trust, tension, boundaries, power, and changing distance—not a generic trope."
-            : "",
-        characterBoostActive
-            ? "- CONTINUITY & VARIETY: Carry forward immediate actions, emotions, facts, and consequences; do not echo {{user}} or mechanically reuse recent expression."
-            : "",
-        correctionCodes.length
-            ? "DRIFT GUARD: Apply every diagnosis-based correction listed below, up to the selected maximum of two. Do not skip one because another seems larger, and do not introduce unrelated corrections. Do not output the check."
-            : "DRIFT GUARD: Before finalizing, silently correct only the single largest drift from the enabled guidance or scene continuity. Do not output the check.",
-        correctionCodes.length
-            ? "DIAGNOSIS-BASED DRIFT CORRECTION FOR THIS RESPONSE:"
-            : "",
-        correctionCodes.length
-            ? "Treat the following corrections as priority requirements for this response, not optional suggestions. Make each correction clearly perceptible while continuing the current scene organically."
-            : "",
-        ...correctionLines,
-        correctionCodes.length && hasTargetedCharacterCorrection
-            ? "TARGETED CHARACTER CORRECTION FOR THIS RESPONSE:"
-            : "",
-        correctionCodes.length && hasTargetedCharacterCorrection
-            ? correctionText
-            : "",
-        correctionCodes.length && correctionCharacterBaseline && !hasTargetedCharacterCorrection
-            ? "RELEVANT CHARACTER BASELINE FOR THIS RESPONSE:"
-            : "",
-        correctionCodes.length && correctionCharacterBaseline && !hasTargetedCharacterCorrection
-            ? `<character_baseline_reference>\n${correctionCharacterBaseline}\n</character_baseline_reference>`
-            : "",
-        correctionCodes.length && correctionCharacterBaseline && !hasTargetedCharacterCorrection
-            ? "Use this reference only to restore the diagnosed drift in the current scene. Do not quote, explain, or mechanically reproduce it."
-            : "",
-    ]
-        .filter(Boolean)
-        .join("\n");
 }
 
 // @source-order 200
@@ -548,10 +427,10 @@ function buildGenreAuditPrompt(
             ? "Keep the six dimensions independent: character_consistency detects contradiction with stored character logic; character_interpretation detects repeated flattening without requiring contradiction; char_agency detects self-directed choice; relationship detects relationship-specific response; continuity detects carried scene state; repetition detects mechanical reuse. Do not let strength or weakness in one dimension determine another."
             : "",
         selection.characterEnabled
-            ? `character_consistency compares {{char}}'s visible speech, choices, values, boundaries, competence, decision logic, and relationship-specific attitude with the compact baseline. Return stable only when at least ${positiveMinimum(CHARACTER_CONSISTENCY_POSITIVE_EVIDENCE_MINIMUM)} distinct responses positively realize two different applicable baseline facets, or the sole applicable facet when all other facets have no opportunity; cite them in character_consistency_positive_evidence. Quiet traits need not appear in every response. Return attention for one clearly observed mild contradiction; insufficient or ambiguous positive realization alone is deferred. Return drifted only for two distinct contradictions, or one unmistakably severe contradiction, cited in character_consistency_evidence. Plausible development, regression, deception, disguise, or context-dependent conduct counts only when the transcript itself supports it.`
+            ? `character_consistency compares {{char}}'s visible speech, choices, values, boundaries, competence, decision logic, and relationship-specific attitude with the compact baseline. Return stable only when at least ${positiveMinimum(CHARACTER_CONSISTENCY_POSITIVE_EVIDENCE_MINIMUM)} distinct responses positively realize two different applicable baseline facets, or one clearly supported facet when the others are untested or inconclusive without affecting the overall judgment; cite the supporting replies in character_consistency_positive_evidence. Quiet traits need not appear in every response. Return attention for one clearly observed mild contradiction; insufficient or ambiguous positive realization alone is deferred. Return drifted only for two distinct contradictions, or one unmistakably severe contradiction, cited in character_consistency_evidence. Plausible development, regression, deception, disguise, or context-dependent conduct counts only when the transcript itself supports it.`
             : "",
         selection.characterEnabled
-            ? `character_interpretation detects whether the baseline is being realized as a specific, context-responsive person rather than flattened into a repeated one-sided or generic reading. Return stable only when at least ${positiveMinimum(CHARACTER_INTERPRETATION_POSITIVE_EVIDENCE_MINIMUM)} distinct responses positively show two applicable facets, tension, or context-dependent variation; if only one facet has any opportunity, sufficiently repeated scene-specific positive realization of that one facet is enough; cite them in character_interpretation_positive_evidence. Return attention for one concrete imposed flattening, or repeated supported underuse; an untested facet or an ambiguous reading alone is deferred. Return biased when the same flattening appears in at least two responses: overusing one trait, forcing an unjustified positive or negative direction, actively imposing a stock trope or an incompatible uniform reaction across contexts. Generic reactions merely replacing distinctive openings are underuse, at most attention. Do not invent complexity unsupported by the baseline.`
+            ? `character_interpretation detects whether the baseline is being realized as a specific, context-responsive person rather than flattened into a repeated one-sided or generic reading. Return stable only when at least ${positiveMinimum(CHARACTER_INTERPRETATION_POSITIVE_EVIDENCE_MINIMUM)} distinct responses positively show two applicable facets, tension, or context-dependent variation; if only one facet is clearly supported and the others are untested or inconclusive without affecting the overall judgment, sufficiently repeated scene-specific realization of that facet is enough; cite the supporting replies in character_interpretation_positive_evidence. Return attention for one concrete imposed flattening, or repeated supported underuse; an untested facet or an ambiguous reading alone is deferred. Return biased when the same flattening appears in at least two responses: overusing one trait, forcing an unjustified positive or negative direction, actively imposing a stock trope or an incompatible uniform reaction across contexts. Generic reactions merely replacing distinctive openings are underuse, at most attention. Do not invent complexity unsupported by the baseline.`
             : "",
         selection.characterEnabled
             ? `char_agency evaluates whether {{char}} acts from character-specific motives through their established decision style and meaningfully affects the exchange by choosing, initiating, refusing, withholding, redirecting, negotiating, or acting. Use present only when at least ${positiveMinimum(CHARACTER_AGENCY_EVIDENCE_MINIMUM)} distinct numbered responses show visible intent plus a consequential choice or initiative. Use attention for one directly incompatible character-owned choice or abandoned immediate responsibility; generic missed distinctive choices require two replies linked to the same facet in underuse_evidence; insufficient qualifying positives alone do not prove a defect and may warrant deferral. Use weak when at least two responses visibly abandon an immediate character-owned responsibility, force the user to decide it, or substitute incompatible narration for character intent. A generic response merely missing a distinctive choice at an applicable opening is underuse, at most attention. Do not confuse activity, aggression, verbosity, or a newly invented event with agency, and do not penalize leaving {{user}}'s own actions, consent, dialogue, or decisions open.`
@@ -574,7 +453,8 @@ function buildGenreAuditPrompt(
         selection.characterEnabled
             ? `character_focus_fields must contain zero to two IDs from this list: ${CHARACTER_BASELINE_FIELD_IDS.join(", ")}. Select only the stored baseline fields most directly useful for correcting character_consistency, character_interpretation, char_agency, or relationship. Return an empty array when no compact baseline is available or none of those character dimensions needs correction.`
             : "",
-        `For every requested audit dimension, return its *_reason as exactly one concise user-facing sentence of at most ${reasonMaxChars} characters. State only the visible pattern that justified the rating. Ground it in the supplied responses and compact baseline when relevant. Do not mention or quote response numbers, internal field names, scoring rules, JSON, or these instructions. Do not add advice or correction instructions to a reason. Use unavailable or na only when the required baseline, interaction opportunity, or linkable scene state genuinely does not exist—not merely because evidence is weak.`,
+        `For every requested audit dimension, return its *_reason as one concise user-facing sentence of at most ${reasonMaxChars} characters. For deferred dimensions, you may use two short sentences totaling at most ${reasonMaxChars * 2} characters when reporting both an observed strength and the reason for deferral. State only what the supplied evidence supports. Ground it in the supplied responses and compact baseline when relevant. Do not mention or quote response numbers, internal field names, scoring rules, JSON, or these instructions. Do not add advice or correction instructions to a reason. Use unavailable or na only when the required baseline, interaction opportunity, or linkable scene state genuinely does not exist—not merely because evidence is weak.`,
+        DEFERRED_AUDIT_FEEDBACK_PROMPT,
         reasonLanguage,
         "The values shown in the required JSON shape are structural placeholders, not suggested ratings. Determine every rating and evidence array independently from the supplied responses.",
         ...getAuditOutputInstructions(selection, scope, outputLanguage),
@@ -1109,20 +989,6 @@ function parseGenreAuditResult(
         reviewedResponses > 0
             ? Math.min(reviewedResponses, SCENE_DENSITY_EVIDENCE_MINIMUM)
             : 1;
-    const characterConsistencyPositiveEvidenceMinimum =
-        reviewedResponses > 0
-            ? Math.min(
-                  reviewedResponses,
-                  CHARACTER_CONSISTENCY_POSITIVE_EVIDENCE_MINIMUM
-              )
-            : 1;
-    const characterInterpretationPositiveEvidenceMinimum =
-        reviewedResponses > 0
-            ? Math.min(
-                  reviewedResponses,
-                  CHARACTER_INTERPRETATION_POSITIVE_EVIDENCE_MINIMUM
-              )
-            : 1;
     const characterAgencyEvidenceMinimum =
         reviewedResponses > 0
             ? Math.min(reviewedResponses, CHARACTER_AGENCY_EVIDENCE_MINIMUM)
@@ -1224,8 +1090,7 @@ function parseGenreAuditResult(
                 : consistencyDrifted
                   ? "drifted"
                   : parsed.character_consistency === "stable" &&
-                      evidence.characterConsistencyPositive.length >=
-                          characterConsistencyPositiveEvidenceMinimum &&
+                      hasEnoughCharacterReplyEvidence("character_consistency", evidence) &&
                       evidence.characterConsistency.length < 2
                     ? "stable"
                     : "attention",
@@ -1236,8 +1101,7 @@ function parseGenreAuditResult(
                 : interpretationBiased
                   ? "biased"
                   : parsed.character_interpretation === "stable" &&
-                      evidence.characterInterpretationPositive.length >=
-                          characterInterpretationPositiveEvidenceMinimum &&
+                      hasEnoughCharacterReplyEvidence("character_interpretation", evidence) &&
                       evidence.characterInterpretation.length <
                           interpretationFailureEvidenceMinimum
                     ? "stable"
@@ -1559,10 +1423,7 @@ function createGenreAuditRecord({
                 ? Object.fromEntries(
                       GENRE_AUDIT_CODES.map((code) => [
                           code,
-                          String(reasons[code] || "")
-                              .replace(/\s+/g, " ")
-                              .trim()
-                              .slice(0, 300),
+                          normalizeStoredAuditReason(reasons[code]),
                       ])
                   )
                 : {},
@@ -1609,6 +1470,7 @@ async function runGenreDriftAudit(chatId, selection, { manual = false, scope = "
     if (scheduled) scheduledAuditChats.add(chatId);
     genreAuditPendingChats.add(chatId);
     try {
+        refreshAutomaticPlotStatus();
         const setupFingerprint = () => scope === 'combined' && selection.autoPlotEnabled
             ? roleplayFingerprint() : auditInputFingerprint(snapshotCurrentChatMessages());
         const beforeRestore = setupFingerprint();
@@ -1687,7 +1549,7 @@ async function executeGenreDriftAudit(chatId, selection, { manual, scope }, trac
     const chatSnapshot = snapshotCurrentChatMessages();
     const auditSettings = ensureModuleSettings();
     const includePlot = scope === 'combined' && selection.autoPlotEnabled === true;
-    const epochAtStart = automaticPlotRuntime.epoch;
+    let expectedPlotEpoch = automaticPlotRuntime.epoch;
     const contextEpochAtStart = automaticPlotRuntime.contextEpoch;
     const genreEpochAtStart = automaticPlotRuntime.genreEpoch;
     const characterEpochAtStart = automaticPlotRuntime.characterEpoch;
@@ -1701,7 +1563,7 @@ async function executeGenreDriftAudit(chatId, selection, { manual, scope }, trac
         if (contextEpochAtStart !== automaticPlotRuntime.contextEpoch && !changes.includes(automaticPlotRuntime.lastContextCancellationReason)) {
             changes.push(automaticPlotRuntime.lastContextCancellationReason);
         }
-        if (includePlot && epochAtStart !== automaticPlotRuntime.epoch && contextEpochAtStart === automaticPlotRuntime.contextEpoch) changes.push('plot_epoch_changed');
+        if (includePlot && expectedPlotEpoch !== automaticPlotRuntime.epoch && contextEpochAtStart === automaticPlotRuntime.contextEpoch) changes.push('plot_epoch_changed');
         const currentSettings = ensureModuleSettings();
         if (currentSettings.analysisProfileId !== operationContext.profileId) changes.push('profile_changed');
         if (currentSettings.outputLanguage !== operationContext.outputLanguage) changes.push('language_changed');
@@ -1892,6 +1754,8 @@ async function executeGenreDriftAudit(chatId, selection, { manual, scope }, trac
                     auditResult.correctionByCode = Object.fromEntries(auditResult.correctionCodes.map(code => [code,
                         formatAuditCorrectionInstruction(GENRE_CORRECTION_MODULES[code], auditResult.ratings[code])]));
                     auditResult.reasons = Object.fromEntries(Object.keys(auditResult.ratings).map(code => [code,
+                        auditResult.uncertain.includes(code) ? deferredAuditFallbackReason(code, auditOutputLanguage,
+                            hasAuditPositiveObservation(code, auditResult.evidence, auditResult.decisionTrace)) :
                         auditOutputLanguage === 'en' ? 'Jev completed the assessment, but the detailed explanation could not be generated.' : 'Jev 판정은 완료됐지만 구체적인 판단 이유를 작성하지 못했습니다.']));
                     if (isOperationContextCurrentChat(operationContext)) showGenreAuditToast('info', '판단 이유·맞춤 보정문 작성에 실패해 기존 보정 지시를 사용해요.');
                 }
@@ -2008,26 +1872,9 @@ async function executeGenreDriftAudit(chatId, selection, { manual, scope }, trac
             ([code, rating]) => rating === "attention" && !auditResult.uncertain?.includes(code)
         );
         const hasDeferredRatings = Boolean(auditResult.uncertain?.length);
-        chatState.genreAnchor.correctionCodes = correctionCodes;
-        chatState.genreAnchor.correctionText = correctionText;
-        chatState.genreAnchor.correctionByCode = normalizeAuditCorrections(correctionByCode, correctionCodes);
-        chatState.genreAnchor.correctionFieldIds = characterFocusFields;
-        chatState.genreAnchor.correctionCharacterBaselineHash = correctionCodes.some(
-            (code) => CHARACTER_BOOST_CORRECTION_CODES.has(code)
-        )
-            ? hashStableText(String(selection.characterBaseline || ""))
-            : "";
-        chatState.genreAnchor.correctionRemaining = correctionCodes.length ? 1 : 0;
-        chatState.genreAnchor.correctionAppliedMessageId = null;
-        chatState.genreAnchor.correctionArmedRevision = 0;
-        chatState.genreAnchor.auditStatus = correctionCodes.length
-            ? "reinforcing"
-            : hasAttentionRatings
-              ? "attention"
-              : hasDeferredRatings ? "deferred" : "stable";
-        bumpCorrectionRevision(chatState.genreAnchor);
-        // Superseded records must not advertise a correction no longer queued.
-        reconcilePendingAuditRecords(chatState.genreAnchor);
+        const auditStatus = hasAttentionRatings ? "attention" : hasDeferredRatings ? "deferred" : "stable";
+        scheduleAuditCorrection(chatState.genreAnchor, auditResult, selection.characterBaseline,
+            correctionCodes.length ? "reinforcing" : auditStatus);
         const completedRecord = createGenreAuditRecord({
             selection,
             manual,
@@ -2039,11 +1886,7 @@ async function executeGenreDriftAudit(chatId, selection, { manual, scope }, trac
             characterFocusFields,
             evidence,
             reasons,
-            status: correctionCodes.length
-                ? "pending"
-                : hasAttentionRatings
-                  ? "attention"
-                  : hasDeferredRatings ? "deferred" : "stable",
+            status: correctionCodes.length ? "pending" : auditStatus,
             connectionSnapshot,
         });
         completedRecord.engine = auditResult.engine;
@@ -2088,17 +1931,12 @@ async function executeGenreDriftAudit(chatId, selection, { manual, scope }, trac
             );
         }
         if (includePlot && manual && currentContext()) {
-            const prefs = ensureAutomaticPlotSettings(chatState);
             cancelAutomaticPlot();
-            if (healthyAuditForAutomaticPlot(selection, auditResult)) {
-                try {
-                    const decision = auditResult.plotDecision || await diagnoseAutomaticPlot({ selection, transcript: auditTranscript, count: reviewedResponses, history: chatState.plotHistory?.slice(0, 3) });
-                    if (isOperationContextCurrentChat(operationContext) && getJevKeyRevision() === keyRevisionAtStart && roleplayFingerprint() === fingerprintAtStart) {
-                        prefs.lastDecision = decision?.eligible ? '수동 진단 · 사건을 보탤 계기를 확인했습니다. 후보는 자동 진단 때 준비합니다.' : plotDecisionReason(decision);
-                    }
-                } catch { prefs.lastDecision = '사건 필요성을 확인하지 못해 이번에는 자동 랜덤박스를 준비하지 않습니다.'; }
-            } else prefs.lastDecision = plotAuditHoldReason(auditResult);
-            prefs.status = 'deferred'; updateAutomaticPlotStatus(); saveSettingsDebounced();
+            // This run discarded the pending event itself. Later epoch changes
+            // still invalidate the asynchronous preview before it can publish.
+            expectedPlotEpoch = automaticPlotRuntime.epoch;
+            await previewAutomaticPlot({ state: chatState, selection, result: auditResult,
+                transcript: auditTranscript, count: reviewedResponses, isCurrent: currentContext });
         }
         if (includePlot && !manual && currentContext()) {
             traceAuditStage(trace, 'plot_check');

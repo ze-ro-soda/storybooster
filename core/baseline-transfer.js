@@ -1,4 +1,4 @@
-import { CHARACTER_BASELINE_FIELDS, CHARACTER_BASELINE_FIELD_MAX_CHARS, CHARACTER_BOOST_ANCHOR_MAX_CHARS,
+import { CHARACTER_BASELINE_FIELDS, CHARACTER_BASELINE_FIELD_MAX_CHARS, CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS, CHARACTER_BOOST_ANCHOR_MAX_CHARS,
     CHARACTER_BASELINE_VERSION_LABEL_MAX_CHARS, MAX_CHARACTER_BASELINE_VERSIONS, STORYBOOSTER_VERSION } from './constants.js';
 import { ensureModuleSettings, getCharacterBaselineVersion, getCharacterBaselineVersionOptions, normalizeCharacterBaseline } from './storage.js';
 import { characterBaselinePendingTasks, characterBaselineAutosaveTimers } from './runtime.js';
@@ -34,7 +34,7 @@ function cleanBaseline(raw) {
     const baseline = normalizeCharacterBaseline({ fields,
         characterName: displayCharacterName(raw.characterName),
         boostAnchor: text(raw.boostAnchor, CHARACTER_BOOST_ANCHOR_MAX_CHARS, '영문 앵커'),
-        boostAnchorDisplay: text(raw.boostAnchorDisplay, CHARACTER_BOOST_ANCHOR_MAX_CHARS, '표시 앵커'),
+        boostAnchorDisplay: text(raw.boostAnchorDisplay, CHARACTER_BOOST_ANCHOR_INPUT_MAX_CHARS, '표시 앵커'),
         boostAnchorDisplayLanguage: ['ko', 'en'].includes(raw.boostAnchorDisplayLanguage) ? raw.boostAnchorDisplayLanguage : '',
         boostAnchorNeedsRefresh: raw.boostAnchorNeedsRefresh === true,
         boostAnchorUpdatedAt: Number.isFinite(raw.boostAnchorUpdatedAt) ? raw.boostAnchorUpdatedAt : 0,

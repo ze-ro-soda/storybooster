@@ -1,7 +1,10 @@
-import { AUDIT_UNDERUSE_CODES, auditUnderusePrompt, normalizeUnderuseEvidence, summarizeAuditUnderuse, resolveAuditFailureRating, AUDIT_CORRECTION_ORDER, AUDIT_CORRECTION_MAX_CHARS, AUDIT_FACET_VERDICTS, AUDIT_PROBLEM_IMPACT, auditCorrectionWritingPrompt, formatAuditCorrectionInstruction, getAuditProblemImpact, hasSufficientCharacterFacets, rankAuditCorrections, reduceRepetitionEvidence, validateAuditCorrection } from '../core/audit-policy.js';
+import { AUDIT_UNDERUSE_CODES, auditUnderusePrompt, normalizeUnderuseEvidence, summarizeAuditUnderuse, resolveAuditFailureRating, AUDIT_CORRECTION_ORDER, AUDIT_CORRECTION_MAX_CHARS, AUDIT_FACET_VERDICTS, AUDIT_PROBLEM_IMPACT, auditCorrectionWritingPrompt, formatAuditCorrectionInstruction, getAuditProblemImpact, hasSufficientCharacterFacets, rankAuditCorrections, reduceRepetitionEvidence, validateAuditCorrection, normalizeDeferredAuditFeedback, DIRECT_AUDIT_FAILURE_PROMPT, CHARACTER_OPPORTUNITY_POLICY, hasAuditPositiveObservation, hasEnoughCharacterReplyEvidence } from '../core/audit-policy.js';
 import { GENRE_AUDIT_CODES, GENRE_CORRECTION_MODULES, GENRE_CORRECTION_DESCRIPTIONS, CHARACTER_BASELINE_CORRECTION_CODES, CHARACTER_BASELINE_FIELD_ID_SET } from '../core/constants.js';
 import { normalizeAuditReason } from '../core/text.js';
 import { feedbackValidationError } from '../core/response-validation.js';
+
+const CHARACTER_PORTRAYAL_CODES = ['character_consistency', 'character_interpretation'];
+const NA_REQUIRES_EXPLANATION = new Set(['primary_genre', 'genre_expression', 'support_texture', 'scene_density', ...CHARACTER_PORTRAYAL_CODES, 'repetition']);
 
 const NEGATIVE = { primary_genre: 'primaryFailure', genre_expression: 'genreExpressionFailure', support_texture: 'supportOpportunity', scene_density: 'sceneDensityFailure',
     character_consistency: 'characterConsistency', character_interpretation: 'characterInterpretation', char_agency: 'characterAgencyFailure', relationship: 'relationshipFailure', continuity: 'continuityFailure', repetition: 'repetition' };
@@ -11,17 +14,18 @@ export function legacyAuditPolicyPrompt(scope = 'combined', requestedCodes = nul
         ? ['primary_genre', 'genre_expression', 'support_texture', 'scene_density'].includes(code)
         : scope === 'character' ? !['primary_genre', 'genre_expression', 'support_texture', 'scene_density'].includes(code) : true);
     const characterRequested = codes.includes('character_consistency');
-    const characterCodes = ['character_consistency', 'character_interpretation'];
-    const facetShape = Object.fromEntries(characterCodes.map(code => [`${code}_facets`,
+    const facetShape = Object.fromEntries(CHARACTER_PORTRAYAL_CODES.map(code => [`${code}_facets`,
         Object.fromEntries(Object.keys(AUDIT_PROBLEM_IMPACT[code]).map(id => [id, 'uncertain']))]));
     return [
         auditUnderusePrompt(),
+        DIRECT_AUDIT_FAILURE_PROMPT,
+        characterRequested ? CHARACTER_OPPORTUNITY_POLICY : '',
         `Return underuse_evidence as an object with exactly these requested keys, each containing at most four {reply:CHAR_RESPONSE_integer,facet:allowed_facet_id} links: ${codes.filter(code => AUDIT_UNDERUSE_CODES.includes(code)).join(', ')}. These are concrete missed openings, not merely missing positive examples.`,
         'FINAL RATING POLICY OVERRIDE: attention means a confirmed concrete mild problem, never merely too few positive examples. If otherwise insufficient, ambiguous or essentially missing evidence prevents a decision, list the dimension in deferred_dimensions; it receives no automatic correction. Clear independently sufficient evidence can still decide the other dimensions. Confirmed failures take priority over unrelated unknowns. A requested dimension with concrete direct failure evidence must not be labeled na; write its final rating and selected repair from the failure policy. Inapplicable dimensions and missing character baselines remain neutral, not guessed. Quiet scenes, supported character growth and a trait without an opportunity are not defects.',
         (codes.includes('repetition') ? 'For direct-failure attention, cite the directly observed mild failure in its negative evidence array; for repeated underuse attention use separate facet-linked underuse_evidence and explain that specific failure. One localized defect can justify a small repair, except repetition: cite BOTH members in repetition_evidence and identify their matching pattern in repetition_matches using left, right, kind and facet. Allowed repetition facets: wording, structure, gesture, emotion, relationship, ending. A pair with kind=pattern is attention; a connected same-facet, same-pattern group of three or more is weak. Do not combine unrelated pairs or different facets to inflate persistence. A pair with kind=near_verbatim is weak only for near-identical distinctive wording or a highly distinctive recycled beat, never a recurring name, required term, intentional echo or signature voice. One reply or unmatched numbers alone means defer repetition. Do not require novelty or ornate prose.' : 'For direct-failure attention, cite the directly observed mild failure in its negative evidence array; for repeated underuse attention use separate facet-linked underuse_evidence and explain that specific failure.'),
         `Return problem_facets with every requested dimension ID mapped to the directly failed or repeatedly under-realized facet IDs, or [] when neither is supported. Allowed IDs and their shared next-response impact: ${JSON.stringify(Object.fromEntries(codes.map(code => [code, AUDIT_PROBLEM_IMPACT[code]])))}. Do not include merely unknown, healthy or no-opportunity facets; do not invent numeric scores.`,
-        characterRequested ? 'Return character_consistency_facets and character_interpretation_facets using every listed facet ID and one of yes, no, justified, temporary, no_opportunity, uncertain. no_opportunity means that the supplied scene does not test that trait or the baseline does not specify it; uncertain means an applicable observation is unclear. To decide stable, require two different positively supported facets when two or more are applicable. If exactly one facet has an opportunity and every other facet is no_opportunity, sufficient repeated positive reply evidence for that one facet is enough. Keep the existing positive-reply count requirements. A criminal trait not tested in quiet daily life is not a failure or mandatory display.' : '',
-        characterRequested ? `CHARACTER FACET JSON CONTRACT: Add these two top-level objects, with exactly these six keys in each: ${JSON.stringify(facetShape)}. Each value must be one string from ${JSON.stringify(AUDIT_FACET_VERDICTS)}. The shown uncertain values are structural placeholders, not suggested verdicts. Decide every facet independently from the supplied baseline and responses. Do not return arrays, booleans, nested evidence objects, translated keys or verdicts, or omit a facet. yes = positively supported; no = directly contradicted or flattened; justified = supported development or context-dependent behavior; temporary = supported temporary behavior; no_opportunity = not specified or not tested in this scene; uncertain = applicable evidence is unclear.` : '',
+        characterRequested ? 'Credit two different positively supported character facets when available. One clearly supported facet with enough distinct positive replies can establish stability when the other facets have no opportunity or are unclear without changing the overall judgment. If a specific absent fact could change the conclusion, mark that facet context_missing and defer the dimension unless a concrete failure already decides it. Defer unresolved conflicting evidence. Keep the positive-reply count requirements. A trait not tested in quiet daily life is not a failure or mandatory display.' : '',
+        characterRequested ? `CHARACTER FACET JSON CONTRACT: Add these two top-level objects, with exactly these six keys in each: ${JSON.stringify(facetShape)}. Each value must be one string from ${JSON.stringify(AUDIT_FACET_VERDICTS)}. The shown uncertain values are structural placeholders, not suggested verdicts. Decide every facet independently from the supplied baseline and responses. Do not return arrays, booleans, nested evidence objects, translated keys or verdicts, or omit a facet. yes = positively supported; no = directly contradicted or flattened; justified = supported development or context-dependent behavior; temporary = supported temporary behavior; no_opportunity = not specified or not tested in this scene; uncertain = an applicable observation is unclear but may be set aside if other evidence is sufficient; context_missing = an essential fact is absent and could change the overall judgment.` : '',
         codes.includes('support_texture') ? 'support_texture may be attention for a direct localized mismatch or for the same missed natural opening supported by two distinct facet-linked replies. Do not list normal dormant secondary lenses or genuinely inapplicable na/unavailable fields as deferred.' : '',
         `Choose at most two confirmed problems for corrections and next_corrections. A severe contradiction comes first, then weak/drifted/biased before attention, then next-response impact and distinct failed replies; resolve ties in this order: ${AUDIT_CORRECTION_ORDER.filter(code => codes.includes(code)).join(' > ')}. Deferred dimensions never qualify.`,
         auditCorrectionWritingPrompt(),
@@ -77,14 +81,17 @@ export function finalizeLegacyAudit(result, parsed, outputLanguage, allowCorrect
     const underuse = normalizeUnderuseEvidence(parsed.underuse_evidence, GENRE_AUDIT_CODES.filter(code => Object.hasOwn(parsed, code)), result.evidence.reviewedResponses);
     const requested = new Set(context.requestedCodes || GENRE_AUDIT_CODES.filter(code => Object.hasOwn(parsed, code)));
     const hasSupportGenre = context.hasSupportGenre ?? result.ratings.support_texture !== 'na';
-    const applicable = GENRE_AUDIT_CODES.filter(code => requested.has(code) && result.ratings[code] !== 'unavailable' &&
-        (code !== 'support_texture' || hasSupportGenre) && (result.ratings[code] !== 'na' ||
-            (result.evidence[NEGATIVE[code]]?.length || 0) > 0 || (underuse[code]?.length || 0) >= 2));
+    const evaluable = GENRE_AUDIT_CODES.filter(code => requested.has(code) && result.ratings[code] !== 'unavailable' &&
+        (code !== 'support_texture' || hasSupportGenre));
+    const declared = new Set(Array.isArray(parsed.deferred_dimensions) ? parsed.deferred_dimensions : []);
+    const applicable = evaluable.filter(code => result.ratings[code] !== 'na' ||
+        declared.has(code) || NA_REQUIRES_EXPLANATION.has(code) ||
+        (result.evidence[NEGATIVE[code]]?.length || 0) > 0 || (underuse[code]?.length || 0) >= 2);
     for (const field of ['deferred_dimensions', 'corrections', 'next_corrections']) {
         if (!Object.hasOwn(parsed, field)) continue; // Older compatible providers can omit new fields.
         const value = parsed[field];
         const valid = field === 'deferred_dimensions'
-            ? Array.isArray(value) && value.every(code => applicable.includes(code))
+            ? Array.isArray(value) && value.every(code => evaluable.includes(code))
             : value && typeof value === 'object' && !Array.isArray(value) && Object.entries(value).every(([code, text]) => GENRE_AUDIT_CODES.includes(code) && Object.hasOwn(parsed, code) && typeof text === 'string' && (!text.trim() || applicable.includes(code)));
         if (!valid) throw Object.assign(new Error('진단 정책 결과의 형식이 올바르지 않습니다.'), { code: 'STORYBOOSTER_INVALID_FIELDS' });
     }
@@ -121,12 +128,18 @@ export function finalizeLegacyAudit(result, parsed, outputLanguage, allowCorrect
     }
     result.evidence.underuse = Object.fromEntries(Object.entries(underuse).map(([code, rows]) => [code, [...new Set(rows.map(row => row.reply))]]));
     result.evidence.underuseFacets = underuse;
-    const declared = new Set(parsed.deferred_dimensions || []), deferred = [], problems = [];
+    const deferred = [], problems = [];
     for (const code of applicable) {
         const rating = result.ratings[code], failures = result.evidence[NEGATIVE[code]] || [];
         const repetition = code === 'repetition' ? reduceRepetitionEvidence(failures, parsed.repetition_matches, result.evidence.reviewedResponses) : null;
         const underused = summarizeAuditUnderuse(code, underuse[code], parsed.problem_facets?.[code], parsed.character_interpretation_facets);
         const confirmed = repetition ? repetition.confirmed : failures.length >= 1;
+        const portrayal = CHARACTER_PORTRAYAL_CODES.includes(code);
+        const facets = portrayal ? Object.values(parsed[`${code}_facets`] || {}) : [];
+        const supportedInScene = portrayal && ['attention', 'stable'].includes(parsed[code]) &&
+            facets.includes('no_opportunity') && facets.every(verdict => ['yes', 'justified', 'temporary', 'no_opportunity'].includes(verdict)) &&
+            facets.some(verdict => verdict !== 'no_opportunity') && hasEnoughCharacterReplyEvidence(code, result.evidence) &&
+            !underuse[code]?.length && !parsed.problem_facets?.[code]?.length;
         if (confirmed) {
             result.ratings[code] = repetition ? repetition.rating : resolveAuditFailureRating(code, failures, code === 'character_consistency' ? parsed.character_consistency_severe : code === 'continuity' && parsed.continuity_severe);
             problems.push({ code, rating: result.ratings[code], severe: code === 'character_consistency' ? parsed.character_consistency_severe : code === 'continuity' ? parsed.continuity_severe : false,
@@ -142,14 +155,22 @@ export function finalizeLegacyAudit(result, parsed, outputLanguage, allowCorrect
             const reason = normalizeAuditReason(parsed[`${code}_reason`], outputLanguage);
             result.reasons[code] = parsed[code] === 'attention' && reason ? reason
                 : adjustedAuditReason('attention', outputLanguage, { underuse: true });
-        } else if ((code === 'repetition' && result.evidence.reviewedResponses < 2) || declared.has(code) || failures.length > 0 || (underuse[code]?.length || 0) > 0 || rating === 'attention' || ['attention', 'weak', 'drifted', 'biased'].includes(parsed[code]) ||
-            (['character_consistency', 'character_interpretation'].includes(code) && !hasSufficientCharacterFacets(
-                Object.entries(parsed[`${code}_facets`] || {}).map(([id, verdict]) => ({ id, verdict }))
-            )) || (['character_consistency', 'character_interpretation'].includes(code) && Object.values(parsed[`${code}_facets`] || {}).includes('no'))) {
+        } else if (supportedInScene) {
+            result.ratings[code] = 'stable';
+            if (declared.has(code) || rating !== 'stable') {
+                result.reasons[code] = outputLanguage === 'en'
+                    ? 'The character’s portrayal fit the established traits that applied in this scene.'
+                    : '이번 장면에 해당하는 캐릭터 설정이 자연스럽게 드러났어요.';
+            }
+        } else if ((code === 'repetition' && result.evidence.reviewedResponses < 2) || declared.has(code) ||
+            parsed[code] === 'na' || failures.length > 0 || (underuse[code]?.length || 0) > 0 ||
+            rating === 'attention' || ['attention', 'weak', 'drifted', 'biased'].includes(parsed[code]) ||
+            (portrayal && (!hasSufficientCharacterFacets(facets.map(verdict => ({ verdict }))) || facets.includes('no')))) {
             result.ratings[code] = code === 'support_texture' ? 'dormant' : 'attention';
             deferred.push(code);
-            result.reasons[code] = declared.has(code) && parsed[`${code}_reason`]?.trim() ? result.reasons[code]
-                : outputLanguage === 'en' ? 'There is not enough clear applicable evidence to decide this dimension.' : '이 항목을 확정할 명확한 근거가 부족해 판단을 보류했어요.';
+            const hasPositive = hasAuditPositiveObservation(code, result.evidence);
+            const reason = declared.has(code) || parsed[code] === 'na' ? parsed[`${code}_reason`] : '';
+            result.reasons[code] = normalizeDeferredAuditFeedback(code, reason, outputLanguage, hasPositive);
         }
     }
     result.uncertain = deferred;

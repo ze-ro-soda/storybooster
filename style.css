@@ -357,6 +357,10 @@
     overflow-wrap: anywhere;
 }
 
+.rp-audit-feedback {
+    white-space: pre-line;
+}
+
 .rp-last-audit-meta,
 .rp-last-audit-connection {
     opacity: 0.72;
@@ -1789,9 +1793,13 @@
     display: block; margin: 8px 0; font-size: 0.88em; font-weight: 400; line-height: 1.6; opacity: 0.78;
 }
 #rp-booster-popup #rp-automatic-plot-status {
-    margin: 8px 0; padding: 0; font-size: 0.88em; line-height: 1.5; opacity: 0.78;
+    display: block; margin-top: 3px; font-size: 0.88em; font-weight: 500; opacity: 0.82;
 }
-#rp-booster-popup #rp-automatic-plot-status[hidden] { display: none; }
+#rp-booster-popup #rp-automatic-plot-last-result {
+    margin: 8px 0; font-size: 0.88em; line-height: 1.5; overflow-wrap: anywhere;
+}
+#rp-booster-popup #rp-automatic-plot-status[hidden],
+#rp-booster-popup #rp-automatic-plot-last-result[hidden] { display: none; }
 #rp-booster-popup #rp-automatic-plot-cancel {
     display: flex; align-items: center; justify-content: center;
     box-sizing: border-box; width: 100%; min-width: 0; margin: 12px 0 8px;

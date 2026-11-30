@@ -26,8 +26,8 @@ function getAuditReasonSchemaMaxChars(outputLanguage = "ko") {
 }
 
 // @source-order 167
-function normalizeAuditReason(value, outputLanguage = "ko") {
-    let text = String(value || "")
+function normalizeAuditReason(value, outputLanguage = "ko", { maxSentences = AUDIT_REASON_MAX_SENTENCES, fromEnd = false } = {}) {
+    const text = String(value || "")
         .replace(/\[?CHAR_RESPONSE_?\d+\]?/gi, "최근 응답")
         .replace(
             /\b(?:responses?|repl(?:y|ies))\s*#?\d+(?:\s*[,·ㆍ、/&-]\s*#?\d+)*\b/gi,
@@ -44,12 +44,13 @@ function normalizeAuditReason(value, outputLanguage = "ko") {
         .trim();
     if (!text) return "";
 
-    const sentences = text.match(/[^.!?。！？]+[.!?。！？]?/g) || [text];
-    text = sentences
-        .slice(0, AUDIT_REASON_MAX_SENTENCES)
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim();
+    const sentences = text.match(/.+?(?:[.!?。！？]+[”’"')\]]*(?=\s|$)|$)/gu) || [text];
+    const selected = fromEnd ? sentences.slice(-maxSentences) : sentences.slice(0, maxSentences);
+    return normalizeStoredAuditReason(selected.join(" "));
+}
+
+function normalizeStoredAuditReason(value) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
     if (text.length <= AUDIT_REASON_DISPLAY_HARD_LIMIT) return text;
 
     const clipped = text
@@ -85,4 +86,4 @@ function normalizeCharacterCorrectionText(value) {
         : clipped;
 }
 
-export { getAuditReasonMaxChars, getAuditReasonSchemaMaxChars, hashStableText, normalizeAuditReason, normalizeCharacterCorrectionText };
+export { getAuditReasonMaxChars, getAuditReasonSchemaMaxChars, hashStableText, normalizeAuditReason, normalizeCharacterCorrectionText, normalizeStoredAuditReason };

@@ -1,7 +1,9 @@
+import { deferredAuditFallbackReason } from '../core/audit-policy.js';
 import { auditRecoveryText, automaticAuditRemaining } from '../core/audit-recovery.js';
 import { auditAnalysisLabel, auditComparisonText } from '../core/audit-history.js';
 import { getJevProviderId, getJevConnectionBadge, getJevConnectionStatus, hasJevSessionKey } from '../core/jev-client.js';
 import { cancelAutomaticPlot } from '../core/automatic-plot-state.js';
+import { updateAutomaticPlotStatus } from '../features/automatic-plot.js';
 // StoryBooster: ui/panels.js
 import { CHARACTER_AUDIT_DISPLAY_ITEMS, CHARACTER_BASELINE_FIELDS, CHARACTER_BASELINE_FIELD_MAX_CHARS, CHARACTER_BOOST_CORRECTION_CODES, CHARACTER_REVISION_ASSISTANT_REPLIES, GENRE_AUDIT_DISPLAY_ITEMS, GENRE_BOOST_CORRECTION_CODES, GENRE_CORRECTION_DESCRIPTIONS, GENRE_CORRECTION_LABELS, MAX_AUDIT_INTERVAL, MAX_CHARACTER_BASELINE_VERSIONS, MIN_AUDIT_INTERVAL, MODULE_NAME } from "../core/constants.js";
 import { getCurrentChatId, getCurrentRoleDisplayNames, getLatestAssistantMessageId, resolveRoleMacrosForDisplay } from "../core/context.js";
@@ -297,7 +299,7 @@ function getGenreAuditResultStatusText(audit, state = null, items = []) {
         if (scopedRatings.includes("attention")) {
             return "주의 항목 있음 · 상세 결과 확인";
         }
-        if (audit.uncertain?.some(code => itemCodes.has(code))) return "판단 보류 항목 있음 · 상세 결과 확인";
+        if (audit.uncertain?.some(code => itemCodes.has(code))) return "일부 판단을 보류했어요.";
         return "추가 보정이 필요하지 않음";
     }
     switch (audit?.status) {
@@ -314,12 +316,25 @@ function getGenreAuditResultStatusText(audit, state = null, items = []) {
         case "attention":
             return "주의 항목 있음 · 상세 결과 확인";
         case "deferred":
-            return "판단 보류 항목 있음 · 상세 결과 확인";
+            return "일부 판단을 보류했어요.";
         case "error":
             return "진단 실패 · 부스팅은 유지";
         default:
             return "";
     }
+}
+
+function renderDeferredAuditFeedback(element, audit, items) {
+    if (!element) return;
+    const reasons = items.filter(({ code }) => audit.uncertain?.includes(code))
+        .map(({ code }) => {
+            const reason = String(audit.reasons?.[code] || '').trim();
+            if (reason === '이 항목을 확정할 명확한 근거가 부족해 판단을 보류했어요.') return deferredAuditFallbackReason(code);
+            if (reason === 'There is not enough clear applicable evidence to decide this dimension.') return deferredAuditFallbackReason(code, 'en');
+            return reason || deferredAuditFallbackReason(code, ensureModuleSettings().outputLanguage);
+        });
+    element.textContent = [...new Set(reasons)].join('\n');
+    element.hidden = !reasons.length;
 }
 
 // @source-order 348
@@ -339,6 +354,7 @@ function renderLastGenreAudit(state) {
     const correction = getBoosterElement("rp-last-audit-correction");
     const connection = getBoosterElement("rp-last-audit-connection");
     const resultStatus = getBoosterElement("rp-last-audit-status");
+    renderDeferredAuditFeedback(getBoosterElement("rp-last-audit-feedback"), audit, GENRE_AUDIT_DISPLAY_ITEMS);
     const cancelButton = getBoosterElement("rp-cancel-audit-correction");
 
     if (meta) {
@@ -439,6 +455,7 @@ function renderLastCharacterAudit(state) {
     const correction = getBoosterElement("rp-character-last-audit-correction");
     const connection = getBoosterElement("rp-character-last-audit-connection");
     const resultStatus = getBoosterElement("rp-character-last-audit-status");
+    renderDeferredAuditFeedback(getBoosterElement("rp-character-last-audit-feedback"), audit, CHARACTER_AUDIT_DISPLAY_ITEMS);
     const cancelButton = getBoosterElement("rp-character-cancel-correction");
     if (meta) {
         const date = new Date(audit.createdAt);
@@ -1097,7 +1114,6 @@ function getGenreAuditStatusText(state) {
     if (status === "추가 보정이 필요하지 않음") return audit.ratings?.support_texture === "dormant"
         ? "최근 진단: 주 장르는 안정 · 보조 렌즈는 대기 중이에요."
         : "최근 진단: 안정적으로 유지되고 있어요.";
-    if (status.startsWith("판단 보류")) return "최근 진단: 판단 보류 항목이 있어요. 상세 사유를 확인해 주세요.";
     if (status.startsWith("주의") || status.startsWith("약화")) return "최근 진단: 주의 항목이 있어요. 상세 사유를 확인해 주세요.";
     if (status.startsWith("진단 실패")) return "최근 진단 실패 · 부스팅은 유지돼요.";
     return `최근 진단: ${status}`;
@@ -1105,6 +1121,7 @@ function getGenreAuditStatusText(state) {
 
 // @source-order 358
 function updateGenreAnchorPanel() {
+    updateAutomaticPlotStatus();
     updateJevConnectionBadges();
     const emptyState = getBoosterElement("rp-anchor-empty");
     const content = getBoosterElement("rp-anchor-content");
@@ -1285,7 +1302,10 @@ function changeBoosterFeature(feature, enabled) {
     if (notice) notice.hidden = enabled === true;
     if (feature === "genre") populateGenreSelectionControls();
     if (feature === "character") updateCharacterBoosterPanel();
-    if (feature === "plot") updatePlotGenerationPendingUi();
+    if (feature === "plot") {
+        updatePlotGenerationPendingUi();
+        updateAutomaticPlotStatus();
+    }
     saveSettingsDebounced();
 }
 

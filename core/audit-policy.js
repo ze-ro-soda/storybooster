@@ -1,7 +1,7 @@
 // Both engines choose at most two one-shot repairs using the same ordering.
-import { GENRE_FAILURE_EVIDENCE_MINIMUM, CHARACTER_FAILURE_EVIDENCE_MINIMUM, CHARACTER_INTERPRETATION_FAILURE_EVIDENCE_MINIMUM, RELATIONSHIP_FAILURE_EVIDENCE_MINIMUM, CONTINUITY_FAILURE_EVIDENCE_MINIMUM } from './constants.js';
+import { GENRE_FAILURE_EVIDENCE_MINIMUM, CHARACTER_FAILURE_EVIDENCE_MINIMUM, CHARACTER_INTERPRETATION_FAILURE_EVIDENCE_MINIMUM, RELATIONSHIP_FAILURE_EVIDENCE_MINIMUM, CONTINUITY_FAILURE_EVIDENCE_MINIMUM, CHARACTER_CONSISTENCY_POSITIVE_EVIDENCE_MINIMUM, CHARACTER_INTERPRETATION_POSITIVE_EVIDENCE_MINIMUM } from './constants.js';
 import { feedbackValidationError } from './response-validation.js';
-import { normalizeCharacterCorrectionText } from './text.js';
+import { normalizeAuditReason, normalizeCharacterCorrectionText } from './text.js';
 
 // Controlled facet IDs, shared importance and evidence gates; never accept a
 // model-provided numeric priority. Keep these IDs aligned with Jev questions.
@@ -17,7 +17,7 @@ export const AUDIT_PROBLEM_IMPACT = Object.freeze({
     scene_density: { space: 2, perception: 2, material: 2, body: 2, action: 2, causality: 2 },
     repetition: { wording: 1, structure: 1, gesture: 1, emotion: 1, relationship: 1, ending: 1 },
 });
-export const AUDIT_FACET_VERDICTS = Object.freeze(['yes', 'no', 'justified', 'temporary', 'no_opportunity', 'uncertain']);
+export const AUDIT_FACET_VERDICTS = Object.freeze(['yes', 'no', 'justified', 'temporary', 'no_opportunity', 'uncertain', 'context_missing']);
 export const AUDIT_CORRECTION_MIN_CHARS = 80;
 export const AUDIT_CORRECTION_MAX_CHARS = 1800;
 // Under-realization is not a contradiction. Repeated concrete missed opportunities
@@ -102,9 +102,75 @@ export function getAuditProblemImpact(code, facets = []) {
     return known.length ? Math.max(...known) : code === 'repetition' ? 1 : 2;
 }
 export function hasSufficientCharacterFacets(observations = []) {
-    const applicable = observations.filter(facet => facet.verdict !== 'no_opportunity');
+    if (observations.some(facet => facet.verdict === 'context_missing')) return false;
+    const applicable = observations.filter(facet => !['no_opportunity', 'uncertain'].includes(facet.verdict));
     const positives = applicable.filter(facet => ['yes', 'justified', 'temporary'].includes(facet.verdict));
     return applicable.length > 0 && positives.length >= Math.min(2, applicable.length);
+}
+
+export function hasEnoughCharacterReplyEvidence(code, evidence) {
+    const consistency = code === 'character_consistency';
+    const replies = consistency ? evidence.characterConsistencyPositive : evidence.characterInterpretationPositive;
+    const minimum = consistency ? CHARACTER_CONSISTENCY_POSITIVE_EVIDENCE_MINIMUM : CHARACTER_INTERPRETATION_POSITIVE_EVIDENCE_MINIMUM;
+    return replies.length >= Math.min(Math.max(1, evidence.reviewedResponses), minimum);
+}
+
+export const CHARACTER_OPPORTUNITY_POLICY = 'Judge the character in the scenes that actually occurred. A conditional trait whose trigger never occurred is no_opportunity. For example, a playful character who becomes quiet when making serious decisions can be judged on their playful voice during ordinary banter; the absence of a serious decision does not defer that judgment. Use context_missing only if a specific absent fact is necessary to make sense of a behavior that actually occurred. If the applicable behavior itself has too few clear observations, explain that gap without citing untested situations.';
+
+export const DIRECT_AUDIT_FAILURE_PROMPT = 'For a direct failure, identify the concrete contradiction or clearly broken expectation in a specific reply and compare it with an actually supplied fact or standard. One clearly supported local failure is enough for a light repair outside repetition. A separate facet verdict may guide the repair, but an uncertain facet or aggregate does not override clear reply-level evidence. If the reply itself is ambiguous, mark it uncertain. Repetition still requires a matched pair.';
+
+export const DEFERRED_AUDIT_FEEDBACK_PROMPT = 'For a deferred judgment, name what you could not assess and why in plain player-facing language. If there is clear positive reply evidence for that same dimension, first mention one specific thing that already worked, then explain what information or clarity was missing for the behavior actually observed. Record relevant positive reply evidence even when it is too sparse to settle the full dimension. When there is no supported positive observation, give just the specific reason for deferral. Use one or two short sentences. For example: Her opening line fit her playful voice. The rest of the exchange was too brief to tell whether that tone carried through. Do not defer a positive judgment because some unrelated or conditional trait had no chance to appear. Do not invent a strength or positive verdict, imply a defect from missing information, or show evidence numbers.';
+
+const DEFERRED_AUDIT_FOCUS = {
+    primary_genre: ['주 장르가 이야기의 방향을 이끄는지', 'how the main genre is shaping the story'],
+    genre_expression: ['장르 특유의 표현이 장면에서 살아나는지', 'how the scene expresses the genre'],
+    support_texture: ['보조 장르가 장면에 자연스럽게 어우러지는지', 'whether the supporting genre fits the scene naturally'],
+    scene_density: ['묘사와 행동이 장면을 얼마나 생생하게 만드는지', 'how much the details and actions bring the scene to life'],
+    character_consistency: ['캐릭터의 행동과 말투가 저장한 설정에 맞는지', 'whether the character’s behavior and voice fit the saved baseline'],
+    character_interpretation: ['캐릭터의 여러 면이 상황에 맞게 드러나는지', 'whether the portrayal brings out different sides of the character as the situation changes'],
+    char_agency: ['캐릭터가 자기 판단으로 행동하는지', 'how independently the character makes decisions'],
+    relationship: ['두 사람의 관계가 반응에 드러나는지', 'how the established relationship shapes the characters’ reactions'],
+    continuity: ['앞선 장면의 상황이 자연스럽게 이어졌는지', 'whether the replies carry earlier events and details forward'],
+    repetition: ['표현이나 전개가 반복되는지', 'whether the wording or scene beats are repetitive'],
+};
+
+const AUDIT_POSITIVE_OBSERVATIONS = {
+    primary_genre: ['primary', '주 장르가 전개에 드러난 부분이 있었어요.', 'Parts of the scene reflected the main genre.'],
+    genre_expression: ['genreExpression', '장르 특유의 표현이 드러난 부분이 있었어요.', 'Some details expressed the genre distinctly.'],
+    support_texture: ['support', '보조 장르가 자연스럽게 드러난 부분이 있었어요.', 'The supporting genre came through naturally in parts of the scene.'],
+    scene_density: ['sceneDensity', '묘사나 행동이 장면을 살린 부분이 있었어요.', 'Some details or actions brought the scene to life.'],
+    character_consistency: ['characterConsistencyPositive', '캐릭터가 저장된 설정에 맞는 모습을 보인 부분이 있었어요.', 'Some of the character’s behavior matched the saved baseline.'],
+    character_interpretation: ['characterInterpretationPositive', '상황에 맞게 캐릭터의 개성이 드러난 부분이 있었어요.', 'The character’s individuality came through in parts of the scene.'],
+    char_agency: ['characterAgency', '캐릭터가 자기 판단으로 행동한 부분이 있었어요.', 'Some choices came from the character’s own judgment.'],
+    relationship: ['relationship', '두 사람의 관계가 반응에 드러난 부분이 있었어요.', 'Some reactions reflected the established relationship.'],
+    continuity: ['continuity', '앞선 장면을 자연스럽게 이어받은 부분이 있었어요.', 'Parts of the reply carried the earlier scene forward.'],
+    repetition: [null, '비교할 수 있었던 답변 중에는 상황에 맞는 표현도 있었어요.', 'Some of the comparable replies used wording suited to the scene.'],
+};
+
+export function hasAuditPositiveObservation(code, evidence, decisionTrace) {
+    const key = AUDIT_POSITIVE_OBSERVATIONS[code]?.[0];
+    const replies = decisionTrace?.[code]?.positiveReplies ?? (key ? evidence?.[key] : null);
+    return Boolean(replies?.length);
+}
+
+export function deferredAuditFallbackReason(code, outputLanguage = 'ko', hasPositiveObservation = false) {
+    const [korean, english] = DEFERRED_AUDIT_FOCUS[code];
+    const en = outputLanguage === 'en';
+    const reason = en
+        ? `The recent replies don’t give a clear enough basis to tell ${english}.`
+        : `최근 답변만으로는 ${korean} 판단하기 어려웠어요.`;
+    const observation = AUDIT_POSITIVE_OBSERVATIONS[code][en ? 2 : 1];
+    return hasPositiveObservation ? `${observation} ${reason}` : reason;
+}
+
+export function normalizeDeferredAuditFeedback(code, value, outputLanguage, hasPositiveObservation) {
+    // The writing prompt puts the observation before the reason for deferral.
+    // If no positive evidence was recorded, keep only the reason for deferral.
+    const reason = normalizeAuditReason(value, outputLanguage, {
+        maxSentences: hasPositiveObservation ? 2 : 1,
+        fromEnd: !hasPositiveObservation,
+    });
+    return reason || deferredAuditFallbackReason(code, outputLanguage, hasPositiveObservation);
 }
 
 // Both members must already have concrete negative evidence. A numbered pair
@@ -140,7 +206,12 @@ export function reduceRepetitionEvidence(failedReplies, matches = [], reviewedRe
 }
 
 export function auditCorrectionWritingPrompt() {
-    return 'For each selected target write a separate concrete English imperative: 80-110 words for a character target, 50-80 words for a genre target; minimum 80 and maximum 1800 characters. Name the supported defect and a specific local action for the NEXT reply that makes the repair visible through choice, dialogue, behavior, pacing, scene detail or immediate consequences. Preserve healthy behavior, supported growth, relationship scope, temporary exceptions and user agency. For attention make one small local repair only. For supported underuse, use the existing opening to let ONE under-realized motive, decision style, voice, relationship-specific response or genre mechanism visibly shape the next choice or reaction. State what to do in this scene, not merely preserve the baseline or strengthen the genre. Do not require every trait, manufacture an event, reset the scene, uniformly soften the character, or decide user actions, dialogue, feelings or consent. Do not use a generic preservation slogan as the entire repair. next_corrections must be one concrete sentence in the requested output language, 10-140 characters, describing that same repair; do not impose English word counts on Korean summaries. Repetition/continuity-only repairs need no character focus fields.';
+    return [
+        `For each selected target, write one concrete English instruction for the next reply (${AUDIT_CORRECTION_MIN_CHARS}–${AUDIT_CORRECTION_MAX_CHARS} characters). Lead with the action to take and name the diagnosed problem briefly when needed to disambiguate it. Use the shortest wording that preserves the relevant facts and boundaries.`,
+        'For attention, make one small repair. For supported underuse, use the current opening to make one underused motive, voice, decision, relationship-specific reaction or genre cue visible. For a stronger problem, include only the context needed to fix it.',
+        'Continue the scene and preserve healthy behavior, supported growth, relationship scope, temporary exceptions and user agency. Give a local action through dialogue, behavior, choice, pacing or consequences; do not invent a new event or reset the scene to make a repair.',
+        'Give next_corrections as one sentence in the requested output language, 10–140 characters, describing the same repair. Repetition and continuity alone need no character focus fields.',
+    ].join(' ');
 }
 
 export function validateAuditCorrection(text, summary, code) {
