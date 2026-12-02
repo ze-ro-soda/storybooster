@@ -36,14 +36,18 @@ function automaticAuditSnapshot() {
     const scope = selected && getAutomaticAuditScope(selected);
     const selection = scope && getScopedAuditSelection(selected, scope);
     const messages = snapshotCurrentChatMessages();
-    let latestContent = null;
+    let latest = -1;
+    let awaitingReply = false;
     for (let i = messages.length - 1; i >= 0; i--) {
         const message = messages[i];
-        if (!message.is_system && typeof message.mes === 'string' && message.mes.trim()) { latestContent = message; break; }
+        if (message.is_system || !message.mes?.trim()) continue;
+        if (!message.is_user) { latest = i; break; }
+        awaitingReply = true;
     }
-    return { chatId, latest: getLatestAssistantMessageId(messages) ?? -1,
+    return { chatId, latest, messageCount: messages.length,
+        latestReplyHash: latest < 0 ? '' : hashStableText(messages[latest].mes),
         fingerprint: selection?.autoPlotEnabled ? roleplayFingerprint(messages) : auditInputFingerprint(messages),
-        awaitingReply: latestContent?.is_user === true,
+        awaitingReply,
         enabled: getGlobalAuditInterval() > 0 && Boolean(selection),
         blocked: state.genreAnchor.correctionRemaining > 0 && state.genreAnchor.correctionAppliedMessageId === null,
         guard: hashStableText(JSON.stringify([getCurrentCharacterIdentity()?.key || '', getGenreSelectionSignature(selection),
@@ -1558,12 +1562,14 @@ async function executeGenreDriftAudit(chatId, selection, { manual, scope }, trac
     let contextFailure = null;
     const currentContext = () => {
         const changes = [];
+        const contextEpochChanged = contextEpochAtStart !== automaticPlotRuntime.contextEpoch;
+        const plotEpochChanged = includePlot && expectedPlotEpoch !== automaticPlotRuntime.epoch && !contextEpochChanged;
         if (!isOperationContextCurrentChat(operationContext)) changes.push('chat_changed');
         if (keyRevisionAtStart !== getJevKeyRevision()) changes.push('key_changed');
-        if (contextEpochAtStart !== automaticPlotRuntime.contextEpoch && !changes.includes(automaticPlotRuntime.lastContextCancellationReason)) {
+        if (contextEpochChanged && !changes.includes(automaticPlotRuntime.lastContextCancellationReason)) {
             changes.push(automaticPlotRuntime.lastContextCancellationReason);
         }
-        if (includePlot && expectedPlotEpoch !== automaticPlotRuntime.epoch && contextEpochAtStart === automaticPlotRuntime.contextEpoch) changes.push('plot_epoch_changed');
+        if (plotEpochChanged) changes.push('plot_epoch_changed');
         const currentSettings = ensureModuleSettings();
         if (currentSettings.analysisProfileId !== operationContext.profileId) changes.push('profile_changed');
         if (currentSettings.outputLanguage !== operationContext.outputLanguage) changes.push('language_changed');
@@ -1581,7 +1587,8 @@ async function executeGenreDriftAudit(chatId, selection, { manual, scope }, trac
             });
             const appended = messages.slice(chatSnapshot.length);
             traceAuditStage(trace, 'context_changed', { contextChanges: changes,
-                epochCause: contextEpochAtStart !== automaticPlotRuntime.contextEpoch ? automaticPlotRuntime.lastContextCancellationReason : automaticPlotRuntime.lastCancellationReason,
+                epochCause: contextEpochChanged ? automaticPlotRuntime.lastContextCancellationReason :
+                    plotEpochChanged ? automaticPlotRuntime.lastCancellationReason : undefined,
                 messageCountDelta: messages.length - chatSnapshot.length, changedMessages: changed.length,
                 firstChangedIndex: changed[0] ?? -1, appendedUserMessages: appended.filter(m => m.is_user && !m.is_system).length,
                 appendedAssistantMessages: appended.filter(m => !m.is_user && !m.is_system).length });

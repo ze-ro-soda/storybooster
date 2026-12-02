@@ -39,6 +39,7 @@ const ERROR_MESSAGES = Object.freeze({
     STORYBOOSTER_TRUNCATED_JSON: '출력 한도에 도달해 JSON 응답이 중단되었습니다.',
     STORYBOOSTER_REQUEST_ABORTED: '백그라운드 요청이 취소되었습니다.',
     STORYBOOSTER_REQUEST_TIMEOUT: '백그라운드 요청 시간이 초과되었습니다.',
+    STORYBOOSTER_BACKGROUND_API_UNAVAILABLE: '이 SillyTavern에서 백그라운드 요청 기능을 찾을 수 없습니다.',
     STORYBOOSTER_REQUEST_BUDGET_EXHAUSTED: '허용된 요청 한도를 사용했습니다.',
     STORYBOOSTER_PROFILE_NOT_FOUND: '선택한 연결 프로필을 찾지 못했습니다.',
     STORYBOOSTER_PROFILE_SERVICE_UNAVAILABLE: '연결 프로필 요청 기능을 사용할 수 없습니다.',

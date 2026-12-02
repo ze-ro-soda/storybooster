@@ -1,5 +1,5 @@
-// Local scheduling only. Cancelled audits retain one earned opportunity for
-// the next new assistant reply. Edits never launch an unbounded paid retry.
+// Cancelled audits retain one earned opportunity. A completed reply edited
+// during the audit may settle and retry once before another reply is needed.
 // Keep Window timer receivers intact when invoking the injected timer adapter.
 export function auditRecoveryText(anchor) {
     const due = anchor?.automaticAuditRetry;
@@ -28,10 +28,10 @@ export function createAuditRecoveryController({ snapshot, anchor, busy, run, sav
         if (!s.enabled || due.guard !== s.guard || (job && job.context !== s.context)) { clear(chatId); return null; }
         return { s, due, job };
     }
-    function waitForResponse({ s, due, job }) {
+    function waitForResponse({ s, due, job }, afterMessageId = Math.max(due.afterMessageId, s.latest)) {
         cancelTimer(job);
-        if (due.mode !== 'next_response' || due.afterMessageId !== s.latest) {
-            due.mode = 'next_response'; due.afterMessageId = s.latest; save(); refresh();
+        if (due.mode !== 'next_response' || due.afterMessageId !== afterMessageId) {
+            due.mode = 'next_response'; due.afterMessageId = afterMessageId; save(); refresh();
         }
     }
     function wake(s = snapshot()) {
@@ -44,17 +44,19 @@ export function createAuditRecoveryController({ snapshot, anchor, busy, run, sav
             job = { context: s.context, timer: null }; jobs.set(s.chatId, job); save(); refresh(); return;
         }
         if (s.awaitingReply) { waitForResponse(value); return; }
-        if (due.mode === 'next_response' && s.latest <= due.afterMessageId) return;
-        if (completions.get(s.chatId) !== s.fingerprint || s.blocked || busy(s.chatId) || job.timer != null || job.running) return;
+        if (s.latest <= due.afterMessageId) return;
+        const completed = completions.get(s.chatId);
+        if (completed?.messageId !== s.latest || s.blocked || busy(s.chatId) || job.timer != null || job.running) return;
         const fingerprint = s.fingerprint;
+        completed.fingerprint = fingerprint;
         job.timer = timers.set(() => {
             job.timer = null;
             const next = current(s.chatId);
             if (!next || next.job !== job || generating || next.s.blocked || busy(s.chatId)) return;
             if (next.s.awaitingReply) { waitForResponse(next); return; }
-            if (next.s.fingerprint !== fingerprint) {
-                // The earned new reply is still eligible. Wait for its updated
-                // completion event; do not move the target to another reply.
+            if (next.s.latest !== completed.messageId || completions.get(s.chatId) !== completed || next.s.fingerprint !== fingerprint) {
+                // Extensions can edit a completed reply without emitting an
+                // update event. Let the same confirmed reply settle again.
                 wake(next.s); return;
             }
             // Only result storage clears the debt. Clearing before run() lost
@@ -71,8 +73,17 @@ export function createAuditRecoveryController({ snapshot, anchor, busy, run, sav
     function queue(chatId, start) {
         const s = snapshot();
         if (!s || s.chatId !== chatId || !s.enabled || s.guard !== start.guard || s.context !== start.context) return false;
+        const completed = !s.awaitingReply && completions.get(chatId)?.messageId === s.latest;
+        const retryRunning = jobs.get(chatId)?.running;
+        const sameMessageCount = s.messageCount === start.messageCount;
+        const editedSameReply = completed && !retryRunning && s.latest >= 0 && s.latest === start.latest &&
+            sameMessageCount && s.latestReplyHash !== start.latestReplyHash;
         clear(chatId);
-        anchor(chatId).automaticAuditRetry = { guard: s.guard, mode: 'next_response', afterMessageId: s.latest };
+        // A reroll can temporarily blank a reply without removing its slot.
+        const afterMessageId = editedSameReply ? s.latest - 1
+            : retryRunning && sameMessageCount ? start.latest : Math.min(start.latest, s.latest);
+        const confirmed = completed && s.latest > afterMessageId;
+        anchor(chatId).automaticAuditRetry = { guard: s.guard, mode: confirmed ? 'settling' : 'next_response', afterMessageId };
         jobs.set(chatId, { context: s.context, timer: null }); save(); refresh(); wake(s); return true;
     }
     function activity(kind) {
@@ -86,19 +97,24 @@ export function createAuditRecoveryController({ snapshot, anchor, busy, run, sav
         if (kind === 'started') { generating = true; cancelTimer(jobs.get(s.chatId)); return; }
         if (kind === 'stopped') { generating = false; clear(s.chatId); refresh(); return; }
         if (kind === 'deleted') {
+            completions.delete(s.chatId);
             const value = current(s.chatId, s);
             if (value) {
-                waitForResponse(value);
-                completions.delete(s.chatId);
+                waitForResponse(value, s.latest);
             }
             return;
         }
         if (['received', 'updated', 'ended'].includes(kind)) {
-            if (kind === 'ended') generating = false;
-            const old = completions.get(s.chatId); completions.set(s.chatId, s.fingerprint);
-            if (old !== s.fingerprint) cancelTimer(jobs.get(s.chatId));
+            const completed = completions.get(s.chatId);
+            if (completed?.messageId !== s.latest || completed.fingerprint !== s.fingerprint) {
+                cancelTimer(jobs.get(s.chatId));
+            }
+            if (kind !== 'updated' && !s.awaitingReply && s.latest >= 0 && completed?.messageId !== s.latest) {
+                completions.set(s.chatId, { messageId: s.latest, fingerprint: s.fingerprint });
+            }
             const value = current(s.chatId, s);
-            if (value?.job && value.due.mode === 'next_response' && s.latest > value.due.afterMessageId && !s.awaitingReply) {
+            if (value?.job && value.due.mode === 'next_response' && s.latest > value.due.afterMessageId &&
+                !s.awaitingReply && completions.get(s.chatId)?.messageId === s.latest) {
                 value.due.mode = 'settling'; save(); refresh();
             }
         }

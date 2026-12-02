@@ -989,7 +989,9 @@ function attachWandMenuButtonWithRetry() {
 }
 
 // @source-order 373
+let connectionProfileListRevision = 0;
 async function refreshConnectionProfileSelects() {
+    const revision = ++connectionProfileListRevision;
     const settings = ensureModuleSettings();
     const targets = [
         {
@@ -1018,12 +1020,12 @@ async function refreshConnectionProfileSelects() {
         .filter((target) => target.select);
     if (!activeTargets.length) return;
 
-    activeTargets.forEach((target) => {
+    const resetOptions = (target) => {
         const defaultOption = document.createElement("option");
         defaultOption.value = "";
         defaultOption.textContent = target.defaultLabel;
         target.select.replaceChildren(defaultOption);
-    });
+    };
 
     try {
         const service = getConnectionProfileService();
@@ -1033,8 +1035,9 @@ async function refreshConnectionProfileSelects() {
         const profiles = [...(await service.getSupportedProfiles())].sort((a, b) =>
             String(a?.name || "").localeCompare(String(b?.name || ""))
         );
-
+        if (revision !== connectionProfileListRevision) return;
         activeTargets.forEach((target) => {
+            resetOptions(target);
             for (const profile of profiles) {
                 if (!profile?.id) continue;
                 const option = document.createElement("option");
@@ -1067,8 +1070,10 @@ async function refreshConnectionProfileSelects() {
             }
         });
     } catch (err) {
+        if (revision !== connectionProfileListRevision) return;
         console.info(`[${MODULE_NAME}] connection profiles unavailable:`, err);
         activeTargets.forEach((target) => {
+            resetOptions(target);
             const selectedId = String(settings[target.settingKey] || "");
             if (selectedId) {
                 const unavailableOption = document.createElement("option");

@@ -11,7 +11,7 @@ import { eventGenerationPendingTasks, plotModeDraftsByChat, runtime } from "../c
 import { extension_prompt_roles, extension_prompt_types, getContext, saveSettingsDebounced, setExtensionPrompt } from "../core/sillytavern.js";
 import { armPendingGenreCorrectionForNextResponse, ensureChatState, ensureModuleSettings, getAvailablePlotCategories, getCharacterBoosterReadiness, getCurrentCharacterBaseline, getRandomPlotCategory, getSelectedPlotCategory, isBoosterFeatureEnabled, normalizePlotHistory, serializeCharacterBaseline } from "../core/storage.js";
 import { automaticPlotRuntime, cancelAutomaticPlot } from '../core/automatic-plot-state.js';
-import { blocksFormatRetry } from '../core/response-validation.js';
+import { shouldRepairTaggedOutput, shouldRetryWithTaggedOutput } from '../core/response-validation.js';
 
 // Headless ordinary random generation shares the existing prompt, validators
 // and bounded JSON -> tag -> repair compatibility path. It never calls generate().
@@ -50,11 +50,11 @@ async function requestHeadlessPlotEvent({ chatId, selection, isCurrent, signal }
         let event;
         try { event = await attempt(false); }
         catch (error) {
-            if (!shouldRetryPlotEventWithoutSchema(error, connectionSnapshot)) throw error;
+            if (!shouldRetryWithTaggedOutput(error, diagnostic)) throw error;
             diagnostic.compatibilityFallback = true; diagnostic.retryCount = 1;
             try { event = await attempt(true); }
             catch (taggedError) {
-                if (!shouldRetryTaggedPlotEvent(taggedError)) throw taggedError;
+                if (!shouldRepairTaggedOutput(taggedError)) throw taggedError;
                 diagnostic.retryCount = 2; event = await attempt(true, true);
             }
         }
@@ -1001,71 +1001,6 @@ function parsePlotEventResult(result, { allowTagged = false } = {}) {
     return eventText;
 }
 
-// @source-order 321
-function shouldRetryPlotEventWithoutSchema(error, connectionSnapshot) {
-    if (blocksFormatRetry(error)) return false;
-    const code = String(error?.code || "").toUpperCase();
-    if (
-        [
-            "TIMEOUT",
-            "PROFILE",
-            "CONTEXT_CHANGED",
-            "ABORT",
-            "REASONING_ONLY_OUTPUT",
-        ].some((marker) => code.includes(marker))
-    ) {
-        return false;
-    }
-    const message = String(error?.message || "");
-    if (/unauthorized|forbidden|invalid api key|authentication/i.test(message)) {
-        return false;
-    }
-    const status = Number(error?.status || error?.statusCode) || 0;
-    if (status && ![400, 415, 422].includes(status)) return false;
-    if ([400, 415, 422].includes(status)) return true;
-    if (
-        [
-            "EMPTY_STRUCTURED_OUTPUT",
-            "REQUIRED_FIELDS_MISSING",
-            "INVALID_FIELDS",
-            "INCOMPLETE_JSON",
-            "TRUNCATED_JSON",
-        ].some((marker) => code.includes(marker))
-    ) {
-        return true;
-    }
-    return connectionSnapshot?.source === "profile";
-}
-
-// @source-order 322
-function shouldRetryTaggedPlotEvent(error) {
-    if (blocksFormatRetry(error)) return false;
-    const code = String(error?.code || "").toUpperCase();
-    if (
-        [
-            "TIMEOUT",
-            "PROFILE",
-            "CONTEXT_CHANGED",
-            "ABORT",
-            "REASONING_ONLY_OUTPUT",
-        ].some((marker) => code.includes(marker))
-    ) {
-        return false;
-    }
-    const message = String(error?.message || "");
-    if (/unauthorized|forbidden|invalid api key|authentication/i.test(message)) {
-        return false;
-    }
-    const status = Number(error?.status || error?.statusCode) || 0;
-    if (status) return false;
-    return [
-        "EMPTY_STRUCTURED_OUTPUT",
-        "INCOMPLETE_TAGGED_OUTPUT",
-        "REQUIRED_FIELDS_MISSING",
-        "INVALID_FIELDS",
-    ].some((marker) => code.includes(marker));
-}
-
 // @source-order 323
 async function generateEventCandidate(operation = "generate", options = {}) {
     cancelAutomaticPlot();
@@ -1305,9 +1240,9 @@ async function generateEventCandidate(operation = "generate", options = {}) {
             } catch (error) {
                 if (
                     error?.code === "STORYBOOSTER_REQUEST_BUDGET_EXHAUSTED" ||
-                    !shouldRetryPlotEventWithoutSchema(
+                    !shouldRetryWithTaggedOutput(
                         error,
-                        connectionSnapshot
+                        plotDiagnostic
                     )
                 ) {
                     throw error;
@@ -1326,7 +1261,7 @@ async function generateEventCandidate(operation = "generate", options = {}) {
                 try {
                     return await runAttempt({ tagged: true });
                 } catch (taggedError) {
-                    if (!shouldRetryTaggedPlotEvent(taggedError)) {
+                    if (!shouldRepairTaggedOutput(taggedError)) {
                         throw taggedError;
                     }
                     plotDiagnostic.retryReason = `${plotDiagnostic.retryReason} · 태그 응답 복구`;
@@ -1708,4 +1643,4 @@ async function generateCharacterQuestionReply() {
 }
 
 
-export { requestHeadlessPlotEvent, recordPlotHistory, activatePlotGenerationMode, addCustomPlotCategory, buildCharacterQuestionInstruction, buildEventGenerationPrompt, capturePlotModeDraft, clearGeneratedEventResult, clearPlotHistory, clearPlotPromptIfPending, clearSecretPlotAction, closeBoosterPopup, createEmptyPlotModeDrafts, deleteCustomPlotCategory, deletePlotHistoryItem, extractTaggedPlotEventResult, generateCharacterQuestionReply, generateEventCandidate, getGeneratedEventText, getPlotCandidateFormatIssues, getPlotGenerateButtonLabel, getPlotHistory, getPlotHistoryModeLabel, getPlotModeDrafts, getPlotOutputInstruction, getSelectedSecretPlotAction, injectEventAndGenerateReply, insertEventIntoComposer, isPlotOutputLanguageMismatch, isPlotSecretMode, isRoleplayLikePlotCandidate, launchSecretSurprise, loadPlotHistoryItem, parsePlotEventResult, refreshPlotCategoryCards, refreshPlotCategorySelection, registerOneShotRoleplayInstruction, renderPlotCategoryCards, renderPlotHistoryCards, restorePlotModeDraft, runSelectedPlotGenerationAction, selectPlotCategory, selectSecretPlotAction, setPlotSecretMode, shouldRetryPlotEventWithoutSchema, shouldRetryTaggedPlotEvent, showPlotGenerationToast, togglePlotHistoryDrawer, triggerPlotEvent, updatePlotGenerationPendingUi, updatePlotHistoryUI, updatePlotSecretModeUi, waitForBoosterPopupToClose };
+export { requestHeadlessPlotEvent, recordPlotHistory, activatePlotGenerationMode, addCustomPlotCategory, buildCharacterQuestionInstruction, buildEventGenerationPrompt, capturePlotModeDraft, clearGeneratedEventResult, clearPlotHistory, clearPlotPromptIfPending, clearSecretPlotAction, closeBoosterPopup, createEmptyPlotModeDrafts, deleteCustomPlotCategory, deletePlotHistoryItem, extractTaggedPlotEventResult, generateCharacterQuestionReply, generateEventCandidate, getGeneratedEventText, getPlotCandidateFormatIssues, getPlotGenerateButtonLabel, getPlotHistory, getPlotHistoryModeLabel, getPlotModeDrafts, getPlotOutputInstruction, getSelectedSecretPlotAction, injectEventAndGenerateReply, insertEventIntoComposer, isPlotOutputLanguageMismatch, isPlotSecretMode, isRoleplayLikePlotCandidate, launchSecretSurprise, loadPlotHistoryItem, parsePlotEventResult, refreshPlotCategoryCards, refreshPlotCategorySelection, registerOneShotRoleplayInstruction, renderPlotCategoryCards, renderPlotHistoryCards, restorePlotModeDraft, runSelectedPlotGenerationAction, selectPlotCategory, selectSecretPlotAction, setPlotSecretMode, shouldRetryWithTaggedOutput as shouldRetryPlotEventWithoutSchema, shouldRepairTaggedOutput as shouldRetryTaggedPlotEvent, showPlotGenerationToast, togglePlotHistoryDrawer, triggerPlotEvent, updatePlotGenerationPendingUi, updatePlotHistoryUI, updatePlotSecretModeUi, waitForBoosterPopupToClose };

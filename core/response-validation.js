@@ -40,19 +40,20 @@ export function requestFailureDetails(error, diagnostic = {}) {
     for (let current = error; current && !seen.has(current) && failures.length < 3; current = current.cause) {
         seen.add(current); failures.push(current);
     }
-    const status = failures.map(e => Number(e.status || e.statusCode || e.response?.status))
+    const status = failures.map(e => Number(e.status || e.statusCode || e.response?.status || e.code))
         .find(n => Number.isSafeInteger(n) && n >= 400 && n <= 599);
-    const codes = failures.map(e => String(e.code || '')).join(' ');
-    const messages = failures.map(e => String(e.message || '')).join(' ').slice(0, 12000);
+    const codes = failures.map(e => String(e.code || e.type || '')).join(' ');
+    const messages = failures.map(e => typeof e === 'string' ? e : String(e.message || '')).join(' ').slice(0, 12000);
     const phase = FAILURE_PHASES.has(diagnostic.requestPhase) ? diagnostic.requestPhase : 'dispatch';
     const cancelled = failures.some(e => e.name === 'AbortError') || /ABORT|CANCELLED/i.test(codes);
-    const kind = cancelled ? 'cancelled' : /TIMEOUT/i.test(codes) ? 'timeout'
-        : status === 401 || status === 403 || /unauthorized|forbidden|invalid api key|authentication/i.test(messages) ? 'authentication'
-        : status === 429 ? 'rate_limit' : status >= 500 ? 'provider_error'
+    const kind = cancelled ? 'cancelled'
+        : status === 408 || status === 504 || /timeout|timed out|ETIMEDOUT/i.test(`${codes} ${messages}`) ? 'timeout'
+        : status === 401 || status === 403 || /unauthorized|forbidden|invalid[_ ]api[_ ]key|authentication/i.test(`${codes} ${messages}`) ? 'authentication'
+        : status === 429 || /rate_limit|insufficient_quota/i.test(codes) ? 'rate_limit' : status >= 500 ? 'provider_error'
         : /network|failed to fetch|fetch failed|ECONNRESET|ENOTFOUND/i.test(messages + ' ' + codes) ? 'network'
-        : /(?:schema|response[_ ]?format|structured output)[\s\S]{0,100}(?:not supported|unsupported|invalid|rejected)|(?:unsupported|invalid|rejected)[\s\S]{0,100}(?:schema|response[_ ]?format|structured output)/i.test(messages) ? 'schema_unsupported'
-        : [400, 415, 422].includes(status) ? 'request_rejected'
-        : /api request failed/i.test(messages) ? 'host_request_failed'
+        : /(?:schema|response[_ ]?format|structured[_ ]outputs?)[\s\S]{0,100}(?:not supported|unsupported|invalid|rejected|unknown parameter)|(?:unsupported|invalid|rejected|unrecognized|unknown parameter)[\s\S]{0,100}(?:schema|response[_ ]?format|structured[_ ]outputs?)/i.test(`${codes} ${messages}`) ? 'schema_unsupported'
+        : status ? 'request_rejected'
+        : /api request failed/i.test(messages) || /STORYBOOSTER_HOST_REQUEST_FAILED/.test(codes) ? 'host_request_failed'
         : phase === 'response_validation' || phase === 'result_validation' ? 'response_invalid' : 'unknown';
     return filterRequestFailureDetails({ failurePhase: phase, requestMethod: diagnostic.method,
         requestError: kind, httpStatus: status, schemaRequested: diagnostic.schemaRequested });
@@ -61,8 +62,31 @@ export function requestFailureDetails(error, diagnostic = {}) {
 // Shared by JSON and tagged-result recovery. These failures cannot be repaired
 // by asking for a different output format, including when wrapped in cause.
 export function blocksFormatRetry(error) {
-    return ['authentication', 'rate_limit', 'provider_error', 'network', 'timeout', 'cancelled']
+    return ['authentication', 'rate_limit', 'provider_error', 'network', 'timeout', 'cancelled', 'request_rejected', 'host_request_failed']
         .includes(requestFailureDetails(error).requestError);
+}
+
+export function canRetryRejectedSchema(error, diagnostic) {
+    const failure = requestFailureDetails(error, diagnostic);
+    return failure.failurePhase === 'dispatch' && failure.schemaRequested === true && failure.requestError === 'schema_unsupported' &&
+        (!failure.httpStatus || [400, 415, 422].includes(failure.httpStatus));
+}
+
+export function shouldRetryWithTaggedOutput(error, diagnostic) {
+    if (diagnostic.requestPhase === 'dispatch' || diagnostic.requestPhase === 'connection') {
+        return canRetryRejectedSchema(error, diagnostic);
+    }
+    return !blocksFormatRetry(error) && [
+        'STORYBOOSTER_EMPTY_STRUCTURED_OUTPUT', 'STORYBOOSTER_REQUIRED_FIELDS_MISSING',
+        'STORYBOOSTER_INVALID_FIELDS', 'STORYBOOSTER_INCOMPLETE_JSON', 'STORYBOOSTER_TRUNCATED_JSON',
+    ].includes(error?.code);
+}
+
+export function shouldRepairTaggedOutput(error) {
+    return !blocksFormatRetry(error) && [
+        'STORYBOOSTER_EMPTY_STRUCTURED_OUTPUT', 'STORYBOOSTER_INCOMPLETE_TAGGED_OUTPUT',
+        'STORYBOOSTER_REQUIRED_FIELDS_MISSING', 'STORYBOOSTER_INVALID_FIELDS',
+    ].includes(error?.code);
 }
 
 export function filterResponseValidationDetails(value = {}) {
@@ -94,8 +118,7 @@ export function responseValidationDetails(error) {
     const code = Object.hasOwn(codeMap, error?.code) ? codeMap[error.code] : '';
     if (code) return { validationCode: code, validationField: 'response' };
     if (error instanceof SyntaxError) return { validationCode: 'json_syntax', validationField: 'response' };
-    // HTTP status alone shows request/schema incompatibility, not a bad field.
-    if ([400, 415, 422].includes(Number(error?.status || error?.statusCode))) {
+    if (requestFailureDetails(error).requestError === 'schema_unsupported') {
         return { validationCode: 'schema_rejected', validationField: 'response' };
     }
     return { validationCode: 'unknown', validationField: 'response' };

@@ -314,7 +314,10 @@ function recordStoryBoosterError(error, details = {}) {
     const errorMessage = safeDiagnosticErrorMessage(error, failure.requestError);
     const task = sanitizeDiagnosticText(details.task || diagnostic.task || "unknown", 80);
     const stage = sanitizeDiagnosticText(
-        details.stage || getErrorDiagnosticStage(error, "unknown"),
+        details.stage || getErrorDiagnosticStage(error, {
+            connection: 'request_transport', dispatch: 'request_transport',
+            response_validation: 'response_validation', result_validation: 'result_validation',
+        }[diagnostic.requestPhase] || 'unknown'),
         80
     );
     const code = sanitizeDiagnosticText(error?.code || details.code || "", 100);

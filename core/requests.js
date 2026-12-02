@@ -1,7 +1,7 @@
 import { jsonCompatibilityKey, prefersPlainJson, rememberPlainJson } from './json-compatibility.js';
 import { hashStableText } from './text.js';
 import { captureResponseMetadata, pendingResponseMetadata } from './response-metadata.js';
-import { blocksFormatRetry, requestFailureDetails, responseRepairInstruction } from './response-validation.js';
+import { blocksFormatRetry, canRetryRejectedSchema, requestFailureDetails, responseRepairInstruction } from './response-validation.js';
 // StoryBooster: core/requests.js
 import { runAbortableRequest, throwIfRequestAborted } from "./request-lifecycle.js";
 import { BACKGROUND_REQUEST_TIMEOUT_MS, MODULE_NAME } from "./constants.js";
@@ -131,6 +131,29 @@ async function resolveBackgroundConnectionSnapshot(
     });
 }
 
+function readBackgroundGeneration(result, diagnostic, responseLength, method, validateJson) {
+    const providerError = result?.error || result?.response?.error;
+    if (providerError && !result?.choices?.length && !result?.candidates?.length &&
+        !result?.response?.choices?.length && !result?.response?.candidates?.length) {
+        const status = result?.status || result?.statusCode || result?.response?.status;
+        throw Object.assign(new Error('SillyTavern에서 백그라운드 요청이 실패했습니다.', { cause: providerError }), {
+            code: 'STORYBOOSTER_HOST_REQUEST_FAILED', status,
+        });
+    }
+    if (diagnostic) diagnostic.requestPhase = 'response_validation';
+    const text = extractTextFromGenerationData(result);
+    if (diagnostic) {
+        captureResponseMetadata(diagnostic, result, text, responseLength);
+        captureOperationResponseDiagnostic(diagnostic, result, text, method);
+    }
+    assertStructuredOutputPresent(result, text);
+    if (validateJson) {
+        throwIfStructuredResultWasTruncated(result, text);
+        throwIfStructuredJsonIsIncomplete(text);
+    }
+    return text;
+}
+
 // @source-order 187
 async function generateWithBackgroundProfile({
     prompt,
@@ -146,13 +169,20 @@ async function generateWithBackgroundProfile({
 
     const service = getConnectionProfileService();
     if (!service || typeof service.sendRequest !== "function") {
-        throw new Error(
+        throw Object.assign(new Error(
             "선택한 보조 AI 연결을 사용할 수 없습니다. SillyTavern의 연결 프로필 기능을 확인해 주세요."
-        );
+        ), { code: 'STORYBOOSTER_PROFILE_SERVICE_UNAVAILABLE' });
     }
 
     throwIfRequestAborted(signal);
     const compatibleJsonSchema = normalizeSillyTavernJsonSchema(jsonSchema);
+    const profileSchema = connectionSnapshot.apiType === 'openai' ? compatibleJsonSchema : null;
+    if (diagnostic) {
+        diagnostic.method = 'connection_profile';
+        diagnostic.requestPhase = 'dispatch';
+        diagnostic.schemaRequested = Boolean(profileSchema);
+        diagnostic.requestCount += 1;
+    }
     const result = await runAbortableRequest(requestSignal => service.sendRequest(
             connectionSnapshot.profileId,
             [
@@ -174,31 +204,13 @@ async function generateWithBackgroundProfile({
                 includeInstruct: true,
                 signal: requestSignal,
             },
-            compatibleJsonSchema && connectionSnapshot.apiType === "openai"
-                ? { json_schema: compatibleJsonSchema }
-                : {}
+            profileSchema ? { json_schema: profileSchema } : {}
         ),
         { signal, timeoutMs: BACKGROUND_REQUEST_TIMEOUT_MS,
             timeoutMessage: "선택한 연결 프로필의 응답이 3분 안에 완료되지 않았습니다. 연결 상태를 확인해 주세요." }
     );
 
-    if (diagnostic) diagnostic.requestPhase = 'response_validation';
-    const text = extractTextFromGenerationData(result);
-    if (diagnostic) {
-        captureResponseMetadata(diagnostic, result, text, responseLength);
-        captureOperationResponseDiagnostic(
-            diagnostic,
-            result,
-            text,
-            "connection_profile"
-        );
-    }
-    assertStructuredOutputPresent(result, text);
-    if (validateJson) {
-        throwIfStructuredResultWasTruncated(result, text);
-        throwIfStructuredJsonIsIncomplete(text);
-    }
-    return text;
+    return readBackgroundGeneration(result, diagnostic, responseLength, 'connection_profile', validateJson);
 }
 
 // @source-order 188
@@ -229,12 +241,17 @@ async function generateStructuredAnalysis({
     operationDiagnostic.requestPhase = 'connection';
     operationDiagnostic.schemaRequested = false;
     operationDiagnostic.requestFailure = null;
+    operationDiagnostic.method = '';
+    operationDiagnostic.responseChars = 0;
+    operationDiagnostic.responseFormat = '';
+    operationDiagnostic.finishReason = '';
+    operationDiagnostic.returnedFields = [];
     updateOperationDiagnosticInput(operationDiagnostic, prompt, transcript);
-    const stableConnection =
-        connectionSnapshot || (await resolveBackgroundConnectionSnapshot());
-    updateOperationDiagnosticConnection(operationDiagnostic, stableConnection);
+    let stableConnection = connectionSnapshot;
     const compatibleJsonSchema = normalizeSillyTavernJsonSchema(jsonSchema);
     try {
+        stableConnection ||= await resolveBackgroundConnectionSnapshot();
+        updateOperationDiagnosticConnection(operationDiagnostic, stableConnection);
         throwIfRequestAborted(signal);
         const context = getContext();
         const systemInstruction = [
@@ -249,71 +266,34 @@ async function generateStructuredAnalysis({
             { role: "user", content: transcript },
         ];
         if (stableConnection?.source === "profile") {
-            operationDiagnostic.method = "connection_profile";
-            operationDiagnostic.requestPhase = 'dispatch';
-            operationDiagnostic.schemaRequested = Boolean(compatibleJsonSchema && stableConnection.apiType === 'openai');
-            operationDiagnostic.requestCount += 1;
-        }
-        const profileResult = await generateWithBackgroundProfile({
-            prompt: [
-                prompt,
-                validateJson
-                    ? "Place the required JSON in the final answer. Do not output prose outside the JSON."
-                    : "Place the requested result in the visible final answer and follow its exact output format.",
-            ].join("\n"),
-            transcript,
-            responseLength,
-            jsonSchema,
-            connectionSnapshot: stableConnection,
-            validateJson,
-            diagnostic: operationDiagnostic,
-            signal,
-        });
-        if (profileResult !== null) {
-            return profileResult;
+            return await generateWithBackgroundProfile({
+                prompt: [
+                    prompt,
+                    validateJson
+                        ? "Place the required JSON in the final answer. Do not output prose outside the JSON."
+                        : "Place the requested result in the visible final answer and follow its exact output format.",
+                ].join("\n"),
+                transcript,
+                responseLength,
+                jsonSchema,
+                connectionSnapshot: stableConnection,
+                validateJson,
+                diagnostic: operationDiagnostic,
+                signal,
+            });
         }
 
         // Recent SillyTavern versions may return native provider data. Read
         // OpenAI-style choices as well as Gemini-style candidates.
-        if (typeof context?.generateRawData === "function") {
-            operationDiagnostic.method = "generateRawData";
-            operationDiagnostic.requestPhase = 'dispatch';
-            operationDiagnostic.schemaRequested = Boolean(compatibleJsonSchema);
-            operationDiagnostic.requestCount += 1;
-            const rawData = await runAbortableRequest(requestSignal => context.generateRawData({
-                    prompt: rawPrompt,
-                    responseLength,
-                    jsonSchema: compatibleJsonSchema,
-                    signal: requestSignal,
-                }),
-                { signal, timeoutMs: BACKGROUND_REQUEST_TIMEOUT_MS,
-                    timeoutMessage: "현재 채팅 연결의 백그라운드 요청이 3분 안에 완료되지 않아 중단을 요청했습니다." }
-            );
-            operationDiagnostic.requestPhase = 'response_validation';
-            const rawText = extractTextFromGenerationData(rawData);
-            captureResponseMetadata(operationDiagnostic, rawData, rawText, responseLength);
-            captureOperationResponseDiagnostic(
-                operationDiagnostic,
-                rawData,
-                rawText,
-                "generateRawData"
-            );
-            assertStructuredOutputPresent(rawData, rawText);
-            if (validateJson) {
-                throwIfStructuredResultWasTruncated(rawData, rawText);
-                throwIfStructuredJsonIsIncomplete(rawText);
-            }
-            return rawText;
-        }
-
         // generateRaw predates generateRawData and still lets older
         // SillyTavern builds receive the exact same explicit transcript.
-        if (typeof context?.generateRaw === "function") {
-            operationDiagnostic.method = "generateRaw";
+        const rawMethod = ['generateRawData', 'generateRaw'].find(method => typeof context?.[method] === 'function');
+        if (rawMethod) {
+            operationDiagnostic.method = rawMethod;
             operationDiagnostic.requestPhase = 'dispatch';
             operationDiagnostic.schemaRequested = Boolean(compatibleJsonSchema);
             operationDiagnostic.requestCount += 1;
-            const rawResult = await runAbortableRequest(requestSignal => context.generateRaw({
+            const rawResult = await runAbortableRequest(requestSignal => context[rawMethod]({
                     prompt: rawPrompt,
                     responseLength,
                     jsonSchema: compatibleJsonSchema,
@@ -322,24 +302,13 @@ async function generateStructuredAnalysis({
                 { signal, timeoutMs: BACKGROUND_REQUEST_TIMEOUT_MS,
                     timeoutMessage: "현재 채팅 연결의 백그라운드 요청이 3분 안에 완료되지 않아 중단을 요청했습니다." }
             );
-            operationDiagnostic.requestPhase = 'response_validation';
-            const rawText = extractTextFromGenerationData(rawResult);
-            captureResponseMetadata(operationDiagnostic, rawResult, rawText, responseLength);
-            captureOperationResponseDiagnostic(
-                operationDiagnostic,
-                rawResult,
-                rawText,
-                "generateRaw"
-            );
-            assertStructuredOutputPresent(rawResult, rawText);
-            if (validateJson) throwIfStructuredJsonIsIncomplete(rawText);
-            return rawText;
+            return readBackgroundGeneration(rawResult, operationDiagnostic, responseLength, rawMethod, validateJson);
         }
 
         if (typeof context?.generateQuietPrompt !== "function") {
-            throw new Error(
+            throw Object.assign(new Error(
                 "이 SillyTavern 버전에서는 백그라운드 분석 API를 찾을 수 없습니다."
-            );
+            ), { code: 'STORYBOOSTER_BACKGROUND_API_UNAVAILABLE' });
         }
 
         const quietPrompt = [
@@ -367,21 +336,7 @@ async function generateStructuredAnalysis({
             { signal, timeoutMs: BACKGROUND_REQUEST_TIMEOUT_MS,
                 timeoutMessage: "현재 채팅 연결의 백그라운드 요청이 3분 안에 완료되지 않아 중단을 요청했습니다." }
         );
-        operationDiagnostic.requestPhase = 'response_validation';
-        const text = extractTextFromGenerationData(result);
-        captureResponseMetadata(operationDiagnostic, result, text, responseLength);
-        captureOperationResponseDiagnostic(
-            operationDiagnostic,
-            result,
-            text,
-            "generateQuietPrompt"
-        );
-        assertStructuredOutputPresent(result, text);
-        if (validateJson) {
-            throwIfStructuredResultWasTruncated(result, text);
-            throwIfStructuredJsonIsIncomplete(text);
-        }
-        return text;
+        return readBackgroundGeneration(result, operationDiagnostic, responseLength, 'generateQuietPrompt', validateJson);
     } catch (error) {
         operationDiagnostic.requestFailure = requestFailureDetails(error, operationDiagnostic);
         throwIfRequestAborted(signal);
@@ -422,7 +377,7 @@ async function generateStructuredAnalysis({
 }
 
 // @source-order 189
-function shouldRetryStructuredJsonCompatibility(error, connectionSnapshot) {
+function shouldRetryStructuredJsonCompatibility(error, diagnostic) {
     const code = String(error?.code || "").toUpperCase();
     if (error?.name === "AbortError") return false;
     // A wrapped HTTP/auth/network failure is not an output-format problem.
@@ -439,13 +394,9 @@ function shouldRetryStructuredJsonCompatibility(error, connectionSnapshot) {
     ) {
         return false;
     }
-    const message = String(error?.message || "");
-    if (/unauthorized|forbidden|invalid api key|authentication/i.test(message)) {
-        return false;
+    if (diagnostic?.requestPhase === 'dispatch' || diagnostic?.requestPhase === 'connection') {
+        return canRetryRejectedSchema(error, diagnostic);
     }
-    const status = Number(error?.status || error?.statusCode) || 0;
-    if (status && ![400, 415, 422].includes(status)) return false;
-    if ([400, 415, 422].includes(status)) return true;
     if (
         [
             "EMPTY_STRUCTURED_OUTPUT",
@@ -462,12 +413,12 @@ function shouldRetryStructuredJsonCompatibility(error, connectionSnapshot) {
     if (error instanceof SyntaxError) return true;
     if (
         /no json|returned no|missing|required field|필수|누락|지나치게 짧/i.test(
-            message
+            String(error?.message || '')
         )
     ) {
         return true;
     }
-    return connectionSnapshot?.source === "profile";
+    return false;
 }
 
 // @source-order 190
@@ -501,12 +452,24 @@ async function requestStructuredJsonWithCompatibility({
 }) {
     diagnostic ||= createOperationDiagnostic({ task, responseLength,
         connectionMode: connectionSnapshot?.source === "profile" ? "profile" : "main" });
+    throwIfRequestAborted(signal);
+    diagnostic.requestPhase = 'connection';
+    if (!connectionSnapshot) {
+        try {
+            connectionSnapshot = await resolveBackgroundConnectionSnapshot();
+        } catch (error) {
+            diagnostic.requestFailure = requestFailureDetails(error, diagnostic);
+            throw error;
+        }
+    }
     // Callers with a verified output budget can keep the final retry bounded.
     // Existing callers retain the original doubled/minimum repair allowance.
     const repairLimit = Number.isSafeInteger(repairResponseLength) && repairResponseLength >= Number(responseLength || 0)
         ? repairResponseLength : Math.max(4800, Number(responseLength || 0) * 2);
     const compatibilityKey = jsonCompatibilityKey(connectionSnapshot, task, jsonSchema);
-    const plainFirst = initialAttemptMode === 'plain_json' || prefersPlainJson(compatibilityKey);
+    const plainFirst = !normalizeSillyTavernJsonSchema(jsonSchema) ||
+        (connectionSnapshot?.source === 'profile' && connectionSnapshot.apiType !== 'openai') ||
+        initialAttemptMode === 'plain_json' || prefersPlainJson(compatibilityKey);
     let confirmedSchemaRejection = false;
     const runAttempt = async ({ withoutSchema = false, repair = false, fallback = false, validationError = null } = {}) => {
         throwIfRequestAborted(signal);
@@ -516,9 +479,7 @@ async function requestStructuredJsonWithCompatibility({
                 prompt,
                 withoutSchema
                     ? fallback
-                        ? plainFirst
-                            ? "COMPATIBILITY FALLBACK: The previous request did not return a usable JSON result. Do not use Markdown or commentary. Return the complete non-empty JSON object directly, using every exact key and type already requested."
-                            : "COMPATIBILITY FALLBACK: The provider did not return a usable structured result. Do not use Markdown or commentary. Return the complete non-empty JSON object directly, using every exact key and type already requested."
+                        ? "COMPATIBILITY FALLBACK: The previous request did not return a usable JSON result. Do not use Markdown or commentary. Return the complete non-empty JSON object directly, using every exact key and type already requested."
                         : "OUTPUT FORMAT: Return the complete non-empty JSON object directly, using every exact key and type requested. Do not use Markdown or commentary."
                     : "",
                 repair
@@ -545,6 +506,7 @@ async function requestStructuredJsonWithCompatibility({
         diagnostic.requestPhase = 'result_validation';
         try {
             const parsed = await parseResult(result);
+            throwIfRequestAborted(signal);
             if (withoutSchema && confirmedSchemaRejection) rememberPlainJson(compatibilityKey);
             return parsed;
         }
@@ -555,15 +517,19 @@ async function requestStructuredJsonWithCompatibility({
         return await runAttempt({ withoutSchema: plainFirst });
     } catch (error) {
         throwIfRequestAborted(signal);
-        if (!shouldRetryStructuredJsonCompatibility(error, connectionSnapshot)) {
+        if (!shouldRetryStructuredJsonCompatibility(error, diagnostic)) {
             throw error;
         }
-        const failure = requestFailureDetails(error, diagnostic);
-        confirmedSchemaRejection = !plainFirst && failure.schemaRequested === true &&
-            failure.failurePhase === 'dispatch' && failure.requestError === 'schema_unsupported';
+        confirmedSchemaRejection = canRetryRejectedSchema(error, diagnostic);
+        const alreadyPlain = !diagnostic.schemaRequested;
         diagnostic.retryCount += 1;
         diagnostic.compatibilityFallback = true;
         diagnostic.retryReason = getStructuredJsonCompatibilityReason(error);
+        if (alreadyPlain) {
+            diagnostic.retryReason += ' · 일반 JSON 복구';
+            onFallback?.({ repair: true, error, attemptMode: diagnostic.attemptMode });
+            return runAttempt({ withoutSchema: true, repair: true, fallback: true, validationError: error });
+        }
         onFallback?.({ repair: false, error, attemptMode: diagnostic.attemptMode });
         try {
             return await runAttempt({ withoutSchema: true, fallback: true, validationError: error });
@@ -572,7 +538,7 @@ async function requestStructuredJsonWithCompatibility({
             if (
                 !shouldRetryStructuredJsonCompatibility(
                     fallbackError,
-                    connectionSnapshot
+                    diagnostic
                 )
             ) {
                 throw fallbackError;

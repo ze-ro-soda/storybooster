@@ -2,6 +2,7 @@
 // The live key stays private to this module. User-approved plaintext browser
 // storage is separate from extension settings, chat data and server secrets.
 import { getContext } from './sillytavern.js';
+import { runAbortableRequest, throwIfRequestAborted } from './request-lifecycle.js';
 import { recordCredentialEvent } from './audit-run-trace.js';
 import { ensureModuleSettings } from './storage.js';
 import { getJevProviderConfig, normalizeJevProvider } from './jev-providers.js';
@@ -363,66 +364,69 @@ export async function requestJev(state, questions, { timeoutMs = 25000, signal }
     if (signal?.aborted) controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
     controllers.add(controller);
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
     try {
-        if (credentialScope) {
-            const scope = await resolveJevVaultScope(controller.signal);
-            if (scope !== credentialScope) {
-                setJevSessionKey('');
-                updateStatus('현재 계정에 저장된 Jev 키를 다시 확인해 주세요.', 'idle');
-                throw failure('STORYBOOSTER_JEV_CANCELLED', 'SillyTavern 계정이 변경되었습니다.');
+        const result = await runAbortableRequest(async requestSignal => {
+            if (credentialScope) {
+                const scope = await resolveJevVaultScope(requestSignal);
+                throwIfRequestAborted(requestSignal);
+                if (revision !== keyRevision || provider !== getJevProviderId()) throw failure('STORYBOOSTER_JEV_CANCELLED', 'Jev 요청이 취소되었습니다.');
+                if (scope !== credentialScope) {
+                    setJevSessionKey('');
+                    updateStatus('현재 계정에 저장된 Jev 키를 다시 확인해 주세요.', 'idle');
+                    throw failure('STORYBOOSTER_JEV_CANCELLED', 'SillyTavern 계정이 변경되었습니다.');
+                }
+                // Check persistent deletion/replacement even when this browser
+                // cannot deliver cross-tab notifications. Never send a stale key.
+                const storedKey = await readJevVaultRecord(scope, provider);
+                if (revision !== keyRevision || provider !== getJevProviderId() || requestSignal.aborted) throw failure('STORYBOOSTER_JEV_CANCELLED', 'Jev 요청이 취소되었습니다.');
+                if (!storedKey || storedKey !== sessionKey) {
+                    setJevSessionKey('');
+                    updateStatus('저장된 Jev 키가 변경되거나 삭제됐습니다. 키를 다시 확인해 주세요.', 'idle');
+                    throw failure('STORYBOOSTER_JEV_CANCELLED', '저장된 Jev 키가 변경되었습니다.');
+                }
             }
-            // Check persistent deletion/replacement even when this browser
-            // cannot deliver cross-tab notifications. Never send a stale key.
-            const storedKey = await readJevVaultRecord(scope, provider);
-            if (revision !== keyRevision || provider !== getJevProviderId() || controller.signal.aborted) throw failure('STORYBOOSTER_JEV_CANCELLED', 'Jev 요청이 취소되었습니다.');
-            if (!storedKey || storedKey !== sessionKey) {
-                setJevSessionKey('');
-                updateStatus('저장된 Jev 키가 변경되거나 삭제됐습니다. 키를 다시 확인해 주세요.', 'idle');
-                throw failure('STORYBOOSTER_JEV_CANCELLED', '저장된 Jev 키가 변경되었습니다.');
+            if (revision !== keyRevision || provider !== getJevProviderId() || !isJevUsageAllowed() || requestSignal.aborted) throw failure('STORYBOOSTER_JEV_CANCELLED', 'Jev 요청이 취소되었습니다.');
+            updateStatus('Jev 요청 중', 'checking');
+            const response = await fetch('/api/backends/chat-completions/generate', {
+                method: 'POST', credentials: 'same-origin',
+                headers: { ...requestHeaders, 'Content-Type': 'application/json' },
+                signal: requestSignal,
+                body: JSON.stringify({
+                    chat_completion_source: 'custom',
+                    // ST appends /chat/completions; absorb that suffix in a query.
+                    custom_url: `${config.endpoint}?via=`, model: config.model,
+                    messages: [{ role: 'user', content: '.' }], stream: false,
+                    custom_include_body: JSON.stringify({ state, questions }),
+                    custom_exclude_body: JSON.stringify(STRIP),
+                    custom_include_headers: JSON.stringify({ Authorization: `Bearer ${sessionKey}` }),
+                }),
+            });
+            let result;
+            try { result = await response.json(); } catch {
+                if (response.ok) throw failure('STORYBOOSTER_JEV_INVALID_RESPONSE', 'Jev 중계 응답을 읽지 못했습니다.');
             }
-        }
-        if (revision !== keyRevision || provider !== getJevProviderId() || !isJevUsageAllowed() || controller.signal.aborted) throw failure('STORYBOOSTER_JEV_CANCELLED', 'Jev 요청이 취소되었습니다.');
-        updateStatus('Jev 요청 중', 'checking');
-        const response = await fetch('/api/backends/chat-completions/generate', {
-            method: 'POST', credentials: 'same-origin',
-            headers: { ...requestHeaders, 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-                chat_completion_source: 'custom',
-                // ST appends /chat/completions; absorb that suffix in a query.
-                custom_url: `${config.endpoint}?via=`, model: config.model,
-                messages: [{ role: 'user', content: '.' }], stream: false,
-                custom_include_body: JSON.stringify({ state, questions }),
-                custom_exclude_body: JSON.stringify(STRIP),
-                custom_include_headers: JSON.stringify({ Authorization: `Bearer ${sessionKey}` }),
-            }),
-        });
-        let result;
-        try { result = await response.json(); } catch {
-            if (response.ok) throw failure('STORYBOOSTER_JEV_INVALID_RESPONSE', 'Jev 중계 응답을 읽지 못했습니다.');
-        }
-        // Recognize only fixed codes. Upstream messages/values can contain
-        // private request data and are never put in status or exported logs.
-        if (['context_length_exceeded', 'too_many_questions', 'request_body_too_large'].includes(result?.error?.code)) {
-            throw failure('STORYBOOSTER_JEV_INPUT_LIMIT', 'Jev 제공자의 입력 한도를 초과했습니다.', response.status);
-        }
-        if (!response.ok) throw failure('STORYBOOSTER_JEV_HTTP_ERROR', `Jev 중계 요청에 실패했습니다 (HTTP ${response.status}).`, response.status);
-        if (result?.error) throw failure('STORYBOOSTER_JEV_UPSTREAM_ERROR', 'Jev가 요청을 처리하지 못했습니다. 키·요청 한도·연결 상태를 확인해 주세요.');
-        if (revision !== keyRevision || provider !== getJevProviderId() || controller.signal.aborted) throw failure('STORYBOOSTER_JEV_CANCELLED', 'Jev 요청이 취소되었습니다.');
-        validateJevAnswers(result, questions);
+            // Recognize only fixed codes. Upstream messages/values can contain
+            // private request data and are never put in status or exported logs.
+            if (['context_length_exceeded', 'too_many_questions', 'request_body_too_large'].includes(result?.error?.code)) {
+                throw failure('STORYBOOSTER_JEV_INPUT_LIMIT', 'Jev 제공자의 입력 한도를 초과했습니다.', response.status);
+            }
+            if (!response.ok) throw failure('STORYBOOSTER_JEV_HTTP_ERROR', `Jev 중계 요청에 실패했습니다 (HTTP ${response.status}).`, response.status);
+            if (result?.error) throw failure('STORYBOOSTER_JEV_UPSTREAM_ERROR', 'Jev가 요청을 처리하지 못했습니다. 키·요청 한도·연결 상태를 확인해 주세요.');
+            if (revision !== keyRevision || provider !== getJevProviderId() || requestSignal.aborted) throw failure('STORYBOOSTER_JEV_CANCELLED', 'Jev 요청이 취소되었습니다.');
+            validateJevAnswers(result, questions);
+            return result;
+        }, { signal: controller.signal, timeoutMs, timeoutMessage: 'Jev 응답 시간이 초과되었습니다.' });
         if (sequence === requestSequence) updateStatus(`Jev 연결 정상 · ${config.label}`, 'connected');
         return result;
     } catch (error) {
-        const safeError = timedOut ? failure('STORYBOOSTER_JEV_TIMEOUT', 'Jev 응답 시간이 초과되었습니다.')
+        const safeError = error?.code === 'STORYBOOSTER_REQUEST_TIMEOUT' ? failure('STORYBOOSTER_JEV_TIMEOUT', 'Jev 응답 시간이 초과되었습니다.')
             : controller.signal.aborted ? failure('STORYBOOSTER_JEV_CANCELLED', 'Jev 요청이 취소되었습니다.')
             : String(error?.code || '').startsWith('STORYBOOSTER_JEV_') ? error
             : failure('STORYBOOSTER_JEV_NETWORK_ERROR', 'Jev 중계 연결에 실패했습니다.');
         if (revision === keyRevision && provider === getJevProviderId() && sequence === requestSequence) updateStatus(`${safeError.message} · 기존 진단 사용`, 'error');
         throw safeError;
     } finally {
-        clearTimeout(timer); controllers.delete(controller);
+        controllers.delete(controller);
         signal?.removeEventListener('abort', abort);
     }
 }
