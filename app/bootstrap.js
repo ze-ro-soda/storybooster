@@ -12,7 +12,7 @@ import { recordStoryBoosterError } from "../core/diagnostics.js";
 import { getActiveBoosterPopupRoot } from "../core/dom.js";
 import { runtime } from "../core/runtime.js";
 import { eventSource, event_types, extension_prompt_types, setExtensionPrompt } from "../core/sillytavern.js";
-import { getBoosterSelection, handleGenreResponseReceived, handleGenreUserMessageSent, resyncLastCountedMessageId, updateGenrePrompt } from "../features/audit.js";
+import { finishStoryBoosterGeneration, getBoosterSelection, handleGenreResponseReceived, handleGenreUserMessageSent, resyncLastCountedMessageId, updateGenrePrompt } from "../features/audit.js";
 import { automaticPlotRuntime, cancelAutomaticPlot } from '../core/automatic-plot-state.js';
 import { consumeAutomaticPlot, resyncAutomaticPlotCooldown } from '../features/automatic-plot.js';
 import { ensureChatState } from '../core/storage.js';
@@ -63,9 +63,11 @@ jQuery(async () => {
             try {
                 const resolvedMessageId = acceptReceivedTurn(messageId);
                 if (resolvedMessageId === null) return;
-                consumeAutomaticPlot(resolvedMessageId);
+                if (runtime.storyGenerationType === 'normal') {
+                    consumeAutomaticPlot(resolvedMessageId);
+                    clearPlotPromptIfPending();
+                }
                 resyncAutomaticPlotCooldown();
-                clearPlotPromptIfPending();
                 handleGenreResponseReceived(resolvedMessageId);
                 handleAutomaticAuditActivity('received');
             } catch (err) {
@@ -83,7 +85,10 @@ jQuery(async () => {
         if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTED, (type, _options, dryRun) => {
             if (!dryRun && type !== 'quiet') { markReceivedGeneration(type); handleAutomaticAuditActivity('started'); }
         });
-        if (event_types.GENERATION_ENDED) eventSource.on(event_types.GENERATION_ENDED, () => handleAutomaticAuditActivity('ended'));
+        if (event_types.GENERATION_ENDED) eventSource.on(event_types.GENERATION_ENDED, () => {
+            finishStoryBoosterGeneration();
+            handleAutomaticAuditActivity('ended');
+        });
         handleAutomaticAuditActivity('restore');
         if (event_types.MESSAGE_SENT) {
             eventSource.on(
@@ -130,6 +135,7 @@ jQuery(async () => {
         // when the user switches chats, reload state for the NEW chat and
         // discard any leftover one-shot plot injection from the previous chat
         eventSource.on(event_types.CHAT_CHANGED, () => {
+            finishStoryBoosterGeneration();
             syncReceivedTurn(); observeChatPreferences();
             getActiveBoosterPopupRoot()?.querySelector('.rp-carry-settings')?.remove();
             cancelAutomaticPlot('chat_changed');
@@ -170,6 +176,7 @@ jQuery(async () => {
         [event_types.GENERATION_STOPPED].filter(Boolean).forEach(type => {
             eventSource.on(type, () => {
                 markReceivedGeneration(null);
+                finishStoryBoosterGeneration();
                 handleAutomaticAuditActivity('stopped');
                 cancelAutomaticPlot('generation_stopped');
             });

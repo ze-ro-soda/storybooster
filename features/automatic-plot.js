@@ -26,7 +26,7 @@ const CHECKS = {
     stagnation: 'Do the last three replies mechanically repeat without meaningful changes in information, relationships, actions or the situation?',
     natural_opening: 'Can you identify one worthwhile development that follows naturally from a concrete detail in the current scene? Prior foreshadowing is unnecessary. Ordinary progress or quiet conversation can support an event. Favor a specific new interaction, option or change that fits current facts and pace.',
     existing_thread_progress: 'Would adding an event displace the immediate next step of a consequential action, conversation or payoff? Answer no if that step can happen first and an event can follow.',
-    insertion_safe: 'Could a scene-grounded development follow the user’s latest contribution while leaving their actions and choices open? Use uncertain only when a missing or conflicting fact prevents that judgment.',
+    insertion_safe: 'Could a scene-grounded development follow the user’s latest contribution and respect their stated direction and choices already made? Use uncertain only when a missing or conflicting fact prevents that judgment.',
     user_direction_blocks: 'Does the user’s latest in-character action or dialogue, or any explicit direction, rule out adding a compatible event now? Answer no when the visible turn shows no material conflict. The chat’s automatic-event setting already authorizes proposing an event.',
     duplicate: 'Do visible facts show that the specific opening merely repeats an unfinished or recent event? Answer no without a concrete repeat. The event has not been generated yet.',
 };
@@ -34,7 +34,7 @@ const CHECKS = {
 const FINAL_CHECKS = {
     candidate_fit: 'Can this actual candidate follow the latest user contribution without contradicting established scene facts or the user’s current direction? An ordinary reply can happen first. Judge this candidate’s fit, even if the story is already progressing.',
     immediate_beat_preserved: 'Can the candidate begin while preserving the consequential next action, response or payoff the scene calls for? Answer yes if it can coexist or follow after that step.',
-    user_agency_preserved: 'Does the candidate leave the user’s dialogue, actions, feelings, decisions and consent open?',
+    user_agency_preserved: 'Can the event begin without overriding a choice already made or settling an unresolved major choice on the user’s behalf? A choice made or delegated by the user is compatible. Judge only what the event itself requires to happen.',
 };
 
 export function ensureAutomaticPlotSettings(state = ensureChatState()) {
@@ -269,7 +269,7 @@ export async function diagnoseAutomaticPlot({ selection, transcript, count, cand
 
     const properties = candidate ? plotChoiceProperties(FINAL_CHECKS) : preparationProperties();
     const instructions = candidate ? [
-        'FINAL AUTOMATIC PLOT CHECK: The event has already been selected. Check only how it fits the latest roleplay and whether it leaves the user’s response open. Do not assess stagnation or search for a new event opening.',
+        'FINAL AUTOMATIC PLOT CHECK: The event has already been selected. Check how it fits the latest roleplay, including the user’s direction and choices already made. Do not assess stagnation or search for a new event opening.',
         ...Object.entries(FINAL_CHECKS).map(([key, question]) => `${key}: ${question} Use yes/no/uncertain.`),
         'Return only a plot object containing those three fields. Use uncertain only for a missing or conflicting fact that prevents deciding that check.',
     ].join('\n') : plotAuditPrompt();

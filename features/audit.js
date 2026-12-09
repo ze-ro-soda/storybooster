@@ -2,7 +2,7 @@ import { buildGenrePromptText } from "./roleplay-prompts.js";
 import { resolveReceivedAssistantMessageId } from '../core/context.js';
 import { createAuditRecoveryController } from '../core/audit-recovery.js';
 import { responseValidationDetails } from '../core/response-validation.js';
-import { DEFERRED_AUDIT_FEEDBACK_PROMPT, deferredAuditFallbackReason, formatAuditCorrectionInstruction, hasAuditPositiveObservation, hasEnoughCharacterReplyEvidence, normalizeStoredUnderuseEvidence, normalizeStoredUnderuseReplyIds } from '../core/audit-policy.js';
+import { AUDIT_CORRECTION_POLICY_VERSION, AUDIT_NARRATION_SCOPE, DEFERRED_AUDIT_FEEDBACK_PROMPT, deferredAuditFallbackReason, formatAuditCorrectionInstruction, hasAuditPositiveObservation, hasEnoughCharacterReplyEvidence, normalizeStoredUnderuseEvidence, normalizeStoredUnderuseReplyIds } from '../core/audit-policy.js';
 import { isDeveloperModeUnlocked } from '../core/debug-mode.js';
 import { addLegacyAuditPolicySchema, finalizeLegacyAudit, legacyAuditPolicyPrompt } from './legacy-diagnosis.js';
 import { auditCancellationMessage, auditTraceErrorKind, beginAuditRun, finishAuditRun, readAuditRuns, traceAuditStage } from '../core/audit-run-trace.js';
@@ -16,7 +16,7 @@ import { createBackgroundConnectionSnapshot, requestStructuredJsonWithCompatibil
 import { extractJsonObject } from "../core/responses.js";
 import { genreAuditPendingChats, runtime } from "../core/runtime.js";
 import { extension_prompt_roles, extension_prompt_types, getContext, saveSettingsDebounced, setExtensionPrompt } from "../core/sillytavern.js";
-import { armPendingGenreCorrectionForNextResponse, bumpCorrectionRevision, ensureChatState, ensureGenreAnchorState, ensureModuleSettings, getAvailableGenres, getCharacterBoosterReadiness, getCurrentCharacterBaseline, getGenrePromptLabel, getGlobalAuditInterval, isBoosterFeatureEnabled, markArmedGenreCorrectionApplied, normalizeGenreSelection, normalizeAuditCorrections, reconcilePendingAuditRecords, removeLiveCorrectionCodes, resolveCharacterCorrectionFieldIds, serializeCharacterBaseline, storeLastAuditRecord, scheduleAuditCorrection } from "../core/storage.js";
+import { armPendingGenreCorrectionForNextResponse, bumpCorrectionRevision, ensureChatState, ensureGenreAnchorState, ensureModuleSettings, getAvailableGenres, getCharacterBoosterReadiness, getCurrentCharacterBaseline, getGenrePromptLabel, getGlobalAuditInterval, isBoosterFeatureEnabled, isPendingGenreCorrectionArmed, markArmedGenreCorrectionApplied, normalizeGenreSelection, normalizeAuditCorrections, reconcilePendingAuditRecords, removeLiveCorrectionCodes, resolveCharacterCorrectionFieldIds, serializeCharacterBaseline, storeLastAuditRecord, scheduleAuditCorrection } from "../core/storage.js";
 import { getAuditReasonMaxChars, getAuditReasonSchemaMaxChars, hashStableText, normalizeAuditReason, normalizeCharacterCorrectionText, normalizeStoredAuditReason } from "../core/text.js";
 import { refreshAutomaticPlotStatus, updateGenreAnchorPanel } from "../core/ui-hooks.js";
 import { getGenreProfile, getGenreProfileAuditStandard, getGenreSelectionSignature } from "./genre-model.js";
@@ -222,23 +222,16 @@ function getBoosterSelection(state = ensureChatState()) {
 
 // @source-order 200
 function updateGenrePrompt() {
-    const s = ensureChatState();
-    const selection = getBoosterSelection(s);
-
-    if (!selection) {
-        setExtensionPrompt(GENRE_PROMPT_KEY, "", extension_prompt_types.IN_CHAT, 1);
-        runtime.currentStoryInjectionText = "";
-        console.log(`[${MODULE_NAME}] story prompt cleared (no active booster)`);
-        return;
-    }
-
-    const text = buildGenrePromptText(selection);
-    if (!text) {
-        setExtensionPrompt(GENRE_PROMPT_KEY, "", extension_prompt_types.IN_CHAT, 1);
-        runtime.currentStoryInjectionText = "";
-        console.log(`[${MODULE_NAME}] story prompt cleared (no active prompt content)`);
-        return;
-    }
+    const state = ensureChatState();
+    const selection = getBoosterSelection(state);
+    const type = runtime.storyGenerationType;
+    const preview = selection ? buildGenrePromptText(selection) : "";
+    const includeCorrection = type === "normal" && isPendingGenreCorrectionArmed(state.genreAnchor);
+    const text = type === "impersonate" || type === "quiet"
+        ? ""
+        : selection?.correctionCodes.length && !includeCorrection
+          ? buildGenrePromptText({ ...selection, correctionCodes: [] })
+          : preview;
     setExtensionPrompt(
         GENRE_PROMPT_KEY,
         text,
@@ -248,7 +241,34 @@ function updateGenrePrompt() {
         extension_prompt_roles.SYSTEM
     );
     runtime.currentStoryInjectionText = text;
+    runtime.storyInjectionPreviewText = preview;
     console.debug(`[${MODULE_NAME}] story prompt set (${text.length} chars)`);
+}
+
+export function prepareStoryBoosterGeneration(type) {
+    const state = ensureChatState();
+    runtime.storyGenerationType = type;
+    // Only a normal generation can claim the queue. A swipe, impersonation
+    // or quiet request may start after a previous generation was interrupted.
+    if (type === "normal" && getBoosterSelection(state)?.correctionCodes.length) {
+        armPendingGenreCorrectionForNextResponse(state);
+    } else {
+        disarmStoryBoosterCorrection(state);
+    }
+    updateGenrePrompt();
+}
+
+function disarmStoryBoosterCorrection(state = ensureChatState()) {
+    if (!state.genreAnchor.correctionArmedRevision) return;
+    state.genreAnchor.correctionArmedRevision = 0;
+    saveSettingsDebounced();
+}
+
+export function finishStoryBoosterGeneration() {
+    if (runtime.storyGenerationType === null) return;
+    runtime.storyGenerationType = null;
+    disarmStoryBoosterCorrection();
+    updateGenrePrompt();
 }
 
 // @source-order 201
@@ -355,6 +375,7 @@ function buildGenreAuditPrompt(
         : "Write every *_reason value in natural Korean. Keep established proper nouns in their original form, but do not write the explanation in English.";
     return [
         `Analyze up to the ${GENRE_AUDIT_RESPONSE_LIMIT} most recent numbered {{char}} roleplay responses. Each USER_CONTEXT block clarifies its following CHAR_RESPONSE; use those paired user inputs to interpret the replies, but evaluate and cite only blocks labelled CHAR_RESPONSE_1 through CHAR_RESPONSE_${GENRE_AUDIT_RESPONSE_LIMIT}. Do not continue the roleplay and do not propose a plot event.`,
+        AUDIT_NARRATION_SCOPE,
         selection.primaryGenre
             ? "GENRE AUDIT IS ENABLED."
             : scope === "character"
@@ -437,7 +458,7 @@ function buildGenreAuditPrompt(
             ? `character_interpretation detects whether the baseline is being realized as a specific, context-responsive person rather than flattened into a repeated one-sided or generic reading. Return stable only when at least ${positiveMinimum(CHARACTER_INTERPRETATION_POSITIVE_EVIDENCE_MINIMUM)} distinct responses positively show two applicable facets, tension, or context-dependent variation; if only one facet is clearly supported and the others are untested or inconclusive without affecting the overall judgment, sufficiently repeated scene-specific realization of that facet is enough; cite the supporting replies in character_interpretation_positive_evidence. Return attention for one concrete imposed flattening, or repeated supported underuse; an untested facet or an ambiguous reading alone is deferred. Return biased when the same flattening appears in at least two responses: overusing one trait, forcing an unjustified positive or negative direction, actively imposing a stock trope or an incompatible uniform reaction across contexts. Generic reactions merely replacing distinctive openings are underuse, at most attention. Do not invent complexity unsupported by the baseline.`
             : "",
         selection.characterEnabled
-            ? `char_agency evaluates whether {{char}} acts from character-specific motives through their established decision style and meaningfully affects the exchange by choosing, initiating, refusing, withholding, redirecting, negotiating, or acting. Use present only when at least ${positiveMinimum(CHARACTER_AGENCY_EVIDENCE_MINIMUM)} distinct numbered responses show visible intent plus a consequential choice or initiative. Use attention for one directly incompatible character-owned choice or abandoned immediate responsibility; generic missed distinctive choices require two replies linked to the same facet in underuse_evidence; insufficient qualifying positives alone do not prove a defect and may warrant deferral. Use weak when at least two responses visibly abandon an immediate character-owned responsibility, force the user to decide it, or substitute incompatible narration for character intent. A generic response merely missing a distinctive choice at an applicable opening is underuse, at most attention. Do not confuse activity, aggression, verbosity, or a newly invented event with agency, and do not penalize leaving {{user}}'s own actions, consent, dialogue, or decisions open.`
+            ? `char_agency evaluates whether {{char}} acts from character-specific motives through their established decision style and meaningfully affects the exchange by choosing, initiating, refusing, withholding, redirecting, negotiating, or acting. Use present only when at least ${positiveMinimum(CHARACTER_AGENCY_EVIDENCE_MINIMUM)} distinct numbered responses show visible intent plus a consequential choice or initiative. Use attention for one directly incompatible character-owned choice or abandoned immediate responsibility; generic missed distinctive choices require two replies linked to the same facet in underuse_evidence; insufficient qualifying positives alone do not prove a defect and may warrant deferral. Use weak when at least two responses visibly abandon an immediate character-owned responsibility, force the user to decide it, or give the character an action that contradicts their established motive in the scene. A generic response merely missing a distinctive choice at an applicable opening is underuse, at most attention. Do not confuse activity, aggression, verbosity, or a newly invented event with agency.`
             : "",
         selection.characterEnabled
             ? `relationship evaluates whether {{char}} responds through the specific established relationship: shared history, trust, tension, boundaries, power, attachment, distance, unresolved feelings, and prior relational consequences. Use present only when at least ${positiveMinimum(CHARACTER_RELATIONSHIP_EVIDENCE_MINIMUM)} distinct numbered responses contain concrete relationship-specific reactions rather than generic attention, affection, hostility, jealousy, possession, or protection. Use attention for one direct relationship-specific mismatch or broken boundary; generic missed distinctive reactions require two replies linked to the same facet in underuse_evidence; a quiet interaction or too few positives alone does not prove a defect. Use weak when at least two replies explicitly reset or contradict established relationship context or impose an incompatible trope. Generic reactions merely missing a relationship-specific opening are underuse, at most attention. Constant progression is not required. Use relationship=na only when the reviewed window genuinely contains no meaningful relationship interaction or opening.`
@@ -1435,6 +1456,7 @@ function createGenreAuditRecord({
             .filter((code) => GENRE_AUDIT_CODES.includes(code))
             .slice(0, 2),
         correctionByCode: normalizeAuditCorrections(correctionByCode, correctionCodes),
+        correctionPolicyVersion: AUDIT_CORRECTION_POLICY_VERSION,
         correctionText: normalizeCharacterCorrectionText(correctionText),
         characterFocusFields: characterFocusFields
             .filter((fieldId) => CHARACTER_BASELINE_FIELD_ID_SET.has(fieldId))
@@ -2137,7 +2159,6 @@ function handleGenreUserMessageSent() {
         clearAppliedGenreCorrectionOnUserTurn();
         return;
     }
-    armPendingGenreCorrectionForNextResponse(state);
 }
 
 // @source-order 271
@@ -2241,6 +2262,7 @@ function toggleManualAuditBoost(code, audit = null) {
         return;
     }
 
+    if (audit?.correctionPolicyVersion !== AUDIT_CORRECTION_POLICY_VERSION) audit = null;
     const state = ensureChatState();
     const anchor = ensureGenreAnchorState(state);
     let codes = [...anchor.correctionCodes];

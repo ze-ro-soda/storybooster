@@ -1,4 +1,4 @@
-import { normalizeStoredUnderuseEvidence, normalizeStoredUnderuseReplyIds } from './audit-policy.js';
+import { AUDIT_CORRECTION_POLICY_VERSION, normalizeStoredUnderuseEvidence, normalizeStoredUnderuseReplyIds } from './audit-policy.js';
 import { normalizeJevDecisionTrace } from './jev-trace.js';
 import { normalizeAuditAnalysis, normalizeAuditComparison, normalizeAuditHistory, markAuditHistoryApplied } from './audit-history.js';
 // StoryBooster: core/storage.js
@@ -38,7 +38,7 @@ function createDefaultModuleSettings() {
         jevProvider: 'typesafe',
         jevEnabled: false,
         jevConsentVersion: 0,
-        settingsSchemaVersion: 25,
+        settingsSchemaVersion: 27,
     };
 }
 
@@ -225,6 +225,22 @@ function migrateModuleSettings(settings) {
         settings.jevEnabled = false;
         settings.jevConsentVersion = 0;
         settings.settingsSchemaVersion = 25;
+        migrated = true;
+    }
+    if (previousSchemaVersion < 27) {
+        // Retire queued instructions written before narration was removed.
+        // Keep audit results available for review and manual template repair.
+        for (const state of Object.values(settings.chats || {})) {
+            const anchor = state?.genreAnchor;
+            if (!anchor || !(anchor.correctionRemaining > 0) || anchor.correctionAppliedMessageId != null) continue;
+            anchor.correctionCodes = [];
+            normalizeLiveCorrectionState(anchor, { emptyStatus: settings.auditInterval === 0 ? "waiting" : "monitoring" });
+            for (const record of [anchor.lastAudit, anchor.lastGenreAudit, anchor.lastCharacterAudit]) {
+                if (record?.status === 'pending') record.status = 'cancelled';
+            }
+            bumpCorrectionRevision(anchor);
+        }
+        settings.settingsSchemaVersion = 27;
         migrated = true;
     }
     return migrated;
@@ -1331,6 +1347,7 @@ function normalizeGenreAuditRecord(record) {
         decisionTrace: record.engine === 'jev' ? normalizeJevDecisionTrace(record.decisionTrace) : {},
         jevFallback: record.jevFallback === true,
         correctionGeneration: ['generated', 'template_fallback'].includes(record.correctionGeneration) ? record.correctionGeneration : '',
+        correctionPolicyVersion: record.correctionPolicyVersion === AUDIT_CORRECTION_POLICY_VERSION ? AUDIT_CORRECTION_POLICY_VERSION : 0,
         uncertain: Array.isArray(record.uncertain) ? record.uncertain.filter(c => GENRE_AUDIT_CODES.includes(c)) : [],
         correctionByCode: normalizeAuditCorrections(record.correctionByCode, record.correctionCodes || []),
         correctionSummaries: Object.fromEntries((Array.isArray(record.correctionCodes) ? record.correctionCodes : []).filter(code => GENRE_AUDIT_CODES.includes(code) && typeof record.correctionSummaries?.[code] === 'string').slice(0, 2).map(code => [code, record.correctionSummaries[code].trim().slice(0, 140)])),

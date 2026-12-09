@@ -8,6 +8,8 @@ runtime.activeBoosterPopupRoot = null;
 
 // @source-order 52
 runtime.currentStoryInjectionText = "";
+runtime.storyInjectionPreviewText = "";
+runtime.storyGenerationType = null;
 
 // @source-order 53
 runtime.currentPlotInjectionText = "";

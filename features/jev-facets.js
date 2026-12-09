@@ -56,7 +56,6 @@ export const JEV_FACETS = {
         ['execution', '행동의 실행', 'When action is possible, does the character follow through rather than merely promise or wait?'],
         ['initiative', '적절한 주도성', 'Does the character initiate appropriately when their motives and situation warrant it?'],
         ['delegation', '결정 떠넘기기 방지', 'Does the character avoid repeatedly making the user decide the character’s own actions?'],
-        ['user_agency', '유저 행동권 존중', 'Does the character’s initiative leave the user’s thoughts, consent, dialogue and actions undecided?'],
     ],
     relationship: [
         ['history', '관계 이력', 'When relevant, do shared history and unresolved relational experiences shape responses?'],

@@ -9,7 +9,7 @@ import { generateStructuredAnalysis, requestCurrentRoleplayGenerationStop, resol
 import { extractTextFromGenerationData, parseJsonOrTaggedPayload, requireStructuredTextFields } from "../core/responses.js";
 import { eventGenerationPendingTasks, plotModeDraftsByChat, runtime } from "../core/runtime.js";
 import { extension_prompt_roles, extension_prompt_types, getContext, saveSettingsDebounced, setExtensionPrompt } from "../core/sillytavern.js";
-import { armPendingGenreCorrectionForNextResponse, ensureChatState, ensureModuleSettings, getAvailablePlotCategories, getCharacterBoosterReadiness, getCurrentCharacterBaseline, getRandomPlotCategory, getSelectedPlotCategory, isBoosterFeatureEnabled, normalizePlotHistory, serializeCharacterBaseline } from "../core/storage.js";
+import { ensureChatState, ensureModuleSettings, getAvailablePlotCategories, getCharacterBoosterReadiness, getCurrentCharacterBaseline, getRandomPlotCategory, getSelectedPlotCategory, isBoosterFeatureEnabled, normalizePlotHistory, serializeCharacterBaseline } from "../core/storage.js";
 import { automaticPlotRuntime, cancelAutomaticPlot } from '../core/automatic-plot-state.js';
 import { shouldRepairTaggedOutput, shouldRetryWithTaggedOutput } from '../core/response-validation.js';
 
@@ -22,7 +22,7 @@ async function requestHeadlessPlotEvent({ chatId, selection, isCurrent, signal }
     const snapshot = snapshotCurrentChatMessages();
     const diagnostic = createOperationDiagnostic({ task: 'automatic_random_generate', responseLength: settings.plotMaxTokens });
     const connectionSnapshot = await resolveBackgroundConnectionSnapshot(settings.plotProfileId);
-    const prompt = buildEventGenerationPrompt(category, { surpriseType: 'random',
+    const prompt = buildEventGenerationPrompt(category, { surpriseType: 'random', automaticGenre: selection.primaryGenre?.label,
         characterBoostAnchor: selection.characterBoostAnchor, outputLanguage: settings.outputLanguage });
     const transcript = getRoleplayTranscript({ messageLimit: PLOT_CONTEXT_MESSAGE_LIMIT,
         perMessageMaxChars: PLOT_MESSAGE_MAX_CHARS, maxChars: 48000, chatSnapshot: snapshot });
@@ -31,10 +31,9 @@ async function requestHeadlessPlotEvent({ chatId, selection, isCurrent, signal }
     const attempt = async (tagged, repair = false) => {
         if (!isCurrent()) throw new Error('자동 사건 생성이 취소되었습니다.');
         const raw = await generateStructuredAnalysis({ prompt: [prompt,
-            'AUTOMATIC SMALL CUE: Make one modest local cue from an established scene detail or natural transition. Add a worthwhile option or interaction while preserving current tone, including quiet daily life. Respect or answer the latest ordinary user action or question first. Do not interrupt critical action or emotional payoff, force a scene change, invent retroactive facts, or prescribe any user response. Follow the selected category at this small scale.',
+            'AUTOMATIC SMALL CUE: Outline one modest local cue from an established scene detail or natural transition. Preserve space for the next reply to address the latest user contribution first. Keep the current tone and important ongoing actions or emotional payoffs. Follow the selected category at this small scale.',
             tagged ? 'COMPATIBILITY OUTPUT: Return exactly <plot_event>event text</plot_event>. Close the tag. No JSON or commentary.' : 'Return only {"event":"event text"}.',
             repair ? 'FINAL REPAIR: Return one complete non-empty event immediately.' : '',
-            `Preserve the selected primary genre direction: ${selection.primaryGenre?.label || 'the current roleplay'}.`,
         ].filter(Boolean).join('\n'), transcript, connectionSnapshot,
             responseLength: repair ? Math.max(2400, settings.plotMaxTokens * 2) : settings.plotMaxTokens,
             retryOnLength: false, jsonSchema: tagged ? null : schema, validateJson: !tagged,
@@ -289,7 +288,8 @@ function registerOneShotRoleplayInstruction(text) {
         extension_prompt_types.IN_CHAT,
         0, // depth 0 = right before the next reply
         false,
-        extension_prompt_roles.SYSTEM
+        extension_prompt_roles.SYSTEM,
+        () => runtime.storyGenerationType === "normal"
     );
 
     runtime.currentPlotInjectionText = instruction;
@@ -527,11 +527,17 @@ function restorePlotModeDraft(mode) {
 
 // @source-order 305
 function getPlotOutputInstruction(
-    language = ensureModuleSettings().outputLanguage
+    language = ensureModuleSettings().outputLanguage,
+    { chaos = false } = {}
 ) {
+    if (chaos) {
+        return language === "en"
+            ? 'Write the event itself as one concrete, inexplicable in-world occurrence in 1–3 sentences of natural English. Start with what happens. Omit labels, dialogue, explanations, and any plan for the aftermath.'
+            : '뜻밖의 구체적인 사건 하나를 자연스러운 한국어 1~3문장으로 씁니다. 무엇이 일어나는지 바로 적고 제목, 직접 대사, 원인 설명과 후속 전개 계획은 생략합니다.';
+    }
     return language === "en"
-        ? 'OUTPUT LANGUAGE AND FORMAT REQUIREMENT: Write the entire value of the "event" field in natural English in 1–3 decisive sentences as the direct next plot development. State what concretely changes, its immediate effect, and the unresolved opening it leaves. Begin with the requested-direction-appropriate behavior, condition, information, interaction, or change; do not hedge with a list of things that could happen. Do not introduce or label it with phrases such as "This episode", "This scene", or "The plot". Do not use Korean narration. Do not write direct dialogue, internal monologue, character-roleplay narration, or a completed scene.'
-        : '출력 언어·형식 필수 조건: "event" 필드 전체를 반드시 자연스러운 한국어 1~3개의 단호한 문장으로 다음 플롯 전개 자체를 바로 작성하라. 무엇이 구체적으로 변하는지, 그 즉각적인 영향과 이후에 남는 가능성을 적어라. 요청한 방향에 맞는 행동·조건·정보·상호작용·변화로 곧바로 시작하고, 일어날 수도 있는 일의 목록처럼 흐리게 쓰지 마라. "이 에피소드는", "이 장면은", "~한 에피소드입니다", "~한 장면입니다"처럼 소개하거나 규정하는 문구를 쓰지 마라. 기존 고유명사만 원어로 유지하라. 직접 대사, 내면 독백, 캐릭터 롤플 서술, 완성된 장면을 쓰지 마라. 영어 서술을 출력하지 마라.';
+        ? 'Write the next plot development in 1–3 sentences of natural English. Start with what changes, then state its immediate effect and the opening it leaves. Keep proper names as supplied. Omit labels, dialogue, internal monologue, and scene prose.'
+        : '다음 플롯 전개를 자연스러운 한국어 1~3문장으로 씁니다. 무엇이 달라지는지부터 적고, 즉각적인 영향과 다음 전개에 남는 가능성을 이어서 설명합니다. 고유명사는 원어로 유지합니다. 제목, 직접 대사, 내면 독백과 완성된 장면은 생략합니다.';
 }
 
 // @source-order 306
@@ -801,6 +807,7 @@ function buildEventGenerationPrompt(
         characterBoostAnchor = "",
         outputLanguage = ensureModuleSettings().outputLanguage,
         surpriseType = "",
+        automaticGenre = "",
     } = {}
 ) {
     const isCrazyRandom = surpriseType === "crazy";
@@ -831,7 +838,7 @@ function buildEventGenerationPrompt(
               "USER-IDEA CONTRACT: Preserve the supplied idea's central intent, desired direction, and recognizable core. Improve only the causality, specificity, character fit, and integration needed to make it usable in the current roleplay; do not replace it with a more dramatic idea.",
               `<user_plot_idea>${userIdea}</user_plot_idea>`,
           ]
-        : ["Create the event freely within the selected category contract."];
+        : category ? ["Create the event freely within the selected category contract."] : [];
 
     const categoryContractLines = isCrazyRandom
         ? [
@@ -856,14 +863,14 @@ function buildEventGenerationPrompt(
                   "A complete candidate states the category-specific development, its grounding in the current context, and the usable opening left for what follows.",
           ]
         : [
-              "NO CATEGORY CONTRACT: Follow the user's rough idea directly. Do not force it into a built-in category or import a more familiar plot pattern.",
+              "NO CATEGORY CONTRACT: Follow the supplied idea or candidate direction directly. Do not force it into a built-in category.",
           ];
 
     const generalDevelopmentRequirement = isCrazyRandom
         ? "Return one concrete occurrence that begins immediately in-world when injected. It may violate realism, genre, tone, causality, continuity, or established world rules and may remain completely unexplained. It must be an event rather than random words or a vague dreamlike summary."
         : category
         ? "Keep the scale and kind of change appropriate to the selected category. A subtle emotional, relational, informational, environmental, or everyday shift can be a complete plot development when that is the category's function."
-        : "The refined user idea must create a clear, context-specific and usable next development without being forced into an unrelated preset plot pattern.";
+        : "Develop the supplied idea into a clear next step grounded in this scene.";
 
     const operationLines = isCrazyRandom
         ? [
@@ -872,14 +879,18 @@ function buildEventGenerationPrompt(
         : operation === "refine"
             ? [
                   "REFINEMENT TASK: Preserve the current candidate's central premise, intended direction, and recognizable core.",
-                  "Improve its specificity, causal plausibility, fidelity to the selected category, relevance to established characterization and relationships, and usable forward movement. Do not enlarge or redirect the event into a more dramatic plot type. Do not replace it with a completely different event.",
+                  category
+                      ? "Improve specificity, causality, character fit and usable forward movement within the selected category. Preserve the scale and premise."
+                      : "Improve specificity, causality, character fit and usable forward movement within the current idea. Preserve its scale and premise.",
                   `<current_candidate>${currentEvent}</current_candidate>`,
               ]
             : operation === "new_direction"
               ? [
                     "NEW DIRECTION TASK: Treat this as a fresh brainstorming session, not an iteration or refinement of earlier suggestions.",
                     "Do not repeat, rephrase, combine, or create a minor variation of the current candidate or any previous suggestion.",
-                    "Generate a genuinely different development that preserves the selected category's narrative function, scale, and exclusions. Novelty must come from category-relevant content rather than higher stakes or a different plot type.",
+                    category
+                        ? "Generate a genuinely different development that preserves the selected category's narrative function, scale, and exclusions. Prefer novelty within that category to higher stakes."
+                        : "Generate a genuinely different development within the supplied direction. Preserve the central intent while changing how the event begins or what it leads to.",
                     categoryGuidance?.novelty
                         ? `The new direction must differ from earlier suggestions in at least two category-relevant dimensions: ${categoryGuidance.novelty}. Prefer category-faithful novelty over higher stakes.`
                         : "The new direction must differ from earlier suggestions in at least two meaningful dimensions while preserving the selected direction. Prefer novelty over refinement or higher stakes.",
@@ -901,12 +912,12 @@ function buildEventGenerationPrompt(
 
     const decisionPriorityLines = isCrazyRandom
         ? [
-              "CHAOS PRIORITY: Unpredictability outranks coherence, usefulness, continuity, characterization, genre, and plausibility. The only hard boundaries are a concrete in-world occurrence, no metagaming, and an open {{user}} response.",
+              "CHAOS PRIORITY: Unpredictability outranks coherence, usefulness, continuity, characterization, genre, and plausibility. Make it a concrete in-world occurrence with no metagaming.",
           ]
         : category
           ? [
                 "DECISION PRIORITY — APPLY IN THIS ORDER:",
-                "1. Preserve established transcript facts, world rules, immediate scene continuity, and {{user}}'s undecided response.",
+                "1. Preserve established transcript facts, world rules, immediate scene continuity, and any explicit directions about the development.",
                 "2. Make the selected category contract the unmistakable central narrative function and keep its appropriate scale.",
                 "3. Keep the development plausible for {{char}} through the transcript and compact character anchor.",
                 "4. Seek novelty only inside the first three constraints; never raise stakes or switch plot type merely to appear creative.",
@@ -914,7 +925,7 @@ function buildEventGenerationPrompt(
             ]
         : [
               "DECISION PRIORITY — APPLY IN THIS ORDER:",
-              "1. Preserve established transcript facts, world rules, immediate scene continuity, and {{user}}'s undecided response.",
+              "1. Preserve established transcript facts, world rules, immediate scene continuity, and any explicit directions about the development.",
               "2. Preserve the supplied idea's central intent and recognizable direction.",
               "3. Keep the development plausible for {{char}} through the transcript and compact character anchor.",
               "4. Add novelty only where it does not replace or inflate the supplied idea.",
@@ -924,7 +935,6 @@ function buildEventGenerationPrompt(
     const plotContractLines = isCrazyRandom
         ? [
               "No roleplay transcript or character anchor governs the creative choice. Do not infer or reconstruct them.",
-              "Do not decide {{user}}'s dialogue, thoughts, emotions, consent, bodily reactions, choices, or actions. Leave {{user}}'s response completely open.",
               "Do not use metagaming or mention prompts, roleplay instructions, character cards, genres, AI systems, players, interfaces, or system malfunctions. Present the occurrence entirely as an in-world event.",
           ]
         : [
@@ -932,9 +942,8 @@ function buildEventGenerationPrompt(
               "- Return one usable next development as planning text, not a performed roleplay response, completed scene, episode summary, or OOC explanation.",
               "- Ground it in at least one concrete fact from the supplied transcript and continue the present causal situation.",
               "- Preserve established characterization, relationship history, world rules, spatial state, and unresolved immediate actions.",
-              "- Do not decide {{user}}'s dialogue, thoughts, emotions, consent, bodily reactions, choices, or actions. Leave {{user}}'s response open.",
               "- Do not fully resolve the development. End with a concrete pressure, option, question, adjustment, or consequence that the next roleplay response can act on.",
-              "- Do not introduce an unrelated accident, disaster, person, revelation, or escalation merely to create movement. A new element is valid only when the selected category calls for it and the transcript supplies a plausible opening.",
+              "- Introduce a new element only when the requested direction calls for it and the transcript supplies a plausible opening.",
           ];
 
     return [
@@ -948,8 +957,10 @@ function buildEventGenerationPrompt(
         ...plotContractLines,
         ...characterContinuityLines,
         isCrazyRandom
-            ? "Use only the requested output language and the explicit no-metagaming and {{user}}-agency boundaries. Nothing else constrains the creative choice."
-            : "Use only the supplied roleplay transcript, selected plot category, optional user idea, and previous suggestions as creative context. Do not consult or infer StoryBooster genre selections when choosing the development.",
+            ? ""
+            : automaticGenre
+              ? `Use the transcript and selected plot category as the primary creative context. Use the selected primary genre (${automaticGenre}) to support tone when compatible with the current scene and category.`
+              : "Use the supplied roleplay transcript, optional user idea, selected plot category when present, and previous suggestions as creative context. Do not consult or infer StoryBooster genre selections.",
         generalDevelopmentRequirement,
         isCrazyRandom
             ? ""
@@ -957,9 +968,11 @@ function buildEventGenerationPrompt(
         "Use decisive prospective or planning language and state what develops, not what could hypothetically happen. Do not introduce, label, summarize, or evaluate it with phrases such as 'This episode...', 'This scene...', 'The plot...', '이 에피소드는', '이 장면은', '~한 에피소드입니다', or '~한 장면입니다'. Do not write direct dialogue, quoted speech, internal monologue, first-person narration, character-roleplay prose, or a completed scene. The result must still require a separate roleplay generation to become a scene.",
         "Treat these as planning instructions, never as an OOC request to acknowledge, promise future compliance, or explain how the plot should be used.",
         isCrazyRandom
-            ? "Before returning the candidate, silently ask whether it feels coherent, useful, tasteful, foreshadowed, or like a familiar plot device. If so, discard it and choose something stranger. Verify only that it is a concrete in-world occurrence, contains no metagaming, and leaves {{user}}'s response open. Output only the candidate, not the check."
-            : "Before returning the candidate, silently verify that its central development belongs more clearly to the selected category than to any other built-in category, is grounded in the supplied roleplay, and leaves a usable next step. If another category fits better, rewrite the candidate instead of relabeling it. Output only the candidate, not the check.",
-        getPlotOutputInstruction(outputLanguage),
+            ? "Before returning the candidate, silently ask whether it feels coherent, useful, tasteful, foreshadowed, or like a familiar plot device. If so, discard it and choose something stranger. Verify only that it is a concrete in-world occurrence with no metagaming. Output only the candidate, not the check."
+            : category
+              ? "Before returning the candidate, silently verify that its central development belongs more clearly to the selected category than to any other built-in category, is grounded in the supplied roleplay, and leaves a usable next step. If another category fits better, rewrite the candidate instead of relabeling it. Output only the candidate, not the check."
+              : "Before returning the candidate, silently verify that it preserves the intended direction, follows from the supplied roleplay, and leaves a usable next step. Output only the candidate, not the check.",
+        getPlotOutputInstruction(outputLanguage, { chaos: isCrazyRandom }),
     ]
         .filter(Boolean)
         .join("\n");
@@ -1156,11 +1169,11 @@ async function generateEventCandidate(operation = "generate", options = {}) {
                   });
         const plotTranscript =
             surpriseType === "crazy"
-                ? "CHAOS MODE INPUT: No roleplay transcript is supplied. Invent independently and follow only the explicit output-format, no-metagaming, and {{user}}-agency boundaries."
+                ? "CHAOS MODE INPUT: No roleplay transcript is supplied."
                 : [
                       rawPlotTranscript,
                       "END OF ROLEPLAY DATA.",
-                      "FINAL TASK REMINDER: Treat the transcript above only as source material. Do not answer its latest message and do not continue the scene. Return only the direct next plot development in the output format required by the system instruction, beginning with what happens rather than introducing it as an episode, scene, or plot.",
+                      "Use the transcript as source material and return the next plot development as a concise outline.",
                   ].join("\n");
         const connectionSnapshot = await resolveBackgroundConnectionSnapshot(
             selectedProfileId
@@ -1176,8 +1189,10 @@ async function generateEventCandidate(operation = "generate", options = {}) {
                         type: "string",
                         description:
                             surpriseType === "crazy"
-                                ? "One concrete, maximally unpredictable in-world occurrence with no metagaming and no decision of {{user}}'s response; never direct roleplay prose or a completed scene."
-                                : "A direct, category-faithful next plot development, never a meta introduction, direct roleplay prose, or a completed scene.",
+                                ? "One concrete, maximally unpredictable in-world occurrence with no metagaming; never direct roleplay prose or a completed scene."
+                                : category
+                                  ? "A direct next plot development in the selected category, written as a concise outline."
+                                  : "A direct next plot development in the supplied direction, written as a concise outline.",
                     },
                 },
                 required: ["event"],
@@ -1280,10 +1295,10 @@ async function generateEventCandidate(operation = "generate", options = {}) {
                     "FORMAT CORRECTION: The previous attempt resembled a performed roleplay response, a completed scene, or a meta description of an episode or scene.",
                     surpriseType === "crazy"
                         ? "Preserve only the strange underlying occurrence. Rewrite it as a direct, concrete event that begins immediately when injected. Do not make it more coherent, plausible, useful, contextual, or character-driven."
-                        : "Preserve only its underlying event idea and rewrite it as the direct next plot development. Begin immediately with the behavior, condition, information, interaction, or change appropriate to the selected category instead of introducing or labeling the output.",
+                        : "Preserve the event idea and rewrite it as a concise outline. Begin immediately with what changes.",
                     surpriseType === "crazy"
-                        ? "Keep the result context-free, inexplicable, and maximally unpredictable while preserving the no-metagaming and {{user}}-agency boundaries."
-                        : "Use prospective or planning language. State the category-specific development, its effect on the current situation, and the unresolved opening it creates.",
+                        ? "Keep the result context-free, inexplicable, and maximally unpredictable without metagaming."
+                        : "State the event's immediate effect and the unresolved opening it creates.",
                     "Do not use framing such as 'This episode...', 'This scene...', 'The plot...', '이 에피소드는', '이 장면은', '~한 에피소드입니다', or '~한 장면입니다'.",
                     "Do not include direct dialogue, quoted speech, internal monologue, first-person narration, roleplay actions, or scene prose.",
                     `<invalid_scene_output>${eventText}</invalid_scene_output>`,
@@ -1304,7 +1319,7 @@ async function generateEventCandidate(operation = "generate", options = {}) {
             status.textContent = "설정한 출력 언어로 다시 맞추고 있어요…";
             plotDiagnostic.retryReason = [plotDiagnostic.retryReason, "출력 언어 보정"].filter(Boolean).join(" · ");
             eventText = await requestPlotCandidate(
-                `${getPlotOutputInstruction(plotOutputLanguage)} The previous attempt used the wrong output language. Follow this language requirement without exception.`
+                `LANGUAGE CORRECTION: Write the entire event in ${plotOutputLanguage === "en" ? "English" : "Korean"} and keep the requested plot mode and output format.`
             );
             if (
                 !eventText ||
@@ -1580,11 +1595,6 @@ async function injectEventAndGenerateReply(eventTextOverride = "", options = {})
 
     let roleplayStopRequested = false;
     try {
-        // This path starts generation without a user MESSAGE_SENT event, so
-        // explicitly arm only corrections that were already pending now.
-        // Audits that finish after generation starts remain queued for a later
-        // response instead of being falsely marked as applied here.
-        armPendingGenreCorrectionForNextResponse();
         await withRequestTimeout(
             context.generate("normal"),
             "AI 응답 생성이 10분 안에 완료되지 않아 중단을 요청했습니다.",

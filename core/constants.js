@@ -5,7 +5,7 @@
 const MODULE_NAME = "rp-genre-plot-booster";
 
 // @source-order 3
-const STORYBOOSTER_VERSION = "1.7.11";
+const STORYBOOSTER_VERSION = "1.7.12";
 
 // @source-order 4
 const GENRE_PROMPT_KEY = "rp_genre_boost";
@@ -601,12 +601,12 @@ const EVENT_CATEGORY_GUIDANCE = Object.freeze({
     npc: {
         required: "THIRD-PARTY INTERVENTION: Center an established or contextually plausible NPC acting from a motive of their own and changing the immediate options, obligations, access, or pressure around {{char}} and {{user}}.",
         avoid: "Do not use the NPC as a disposable messenger, random stranger, exposition device, or excuse for a disconnected crisis. Their individual motive and action—not a general institution or world rule—must drive the intervention.",
-        completion: "A complete candidate identifies who intervenes, what they independently want or do, and how that changes the current situation without deciding {{user}}'s response.",
+        completion: "A complete candidate identifies who intervenes, what they independently want or do, and how that changes the current situation.",
         novelty: "NPC, motive, intervention method, demand, leverage, relationship, or option changed",
     },
     opportunity: {
         required: "GOAL AND CHOICE: Center a concrete objective, proposal, opening, dilemma, or meaningful option that {{char}} can pursue, reject, negotiate, or prioritize.",
-        avoid: "Do not substitute a crisis, obstacle, revelation, or forced decision for a genuine choice. Unlike Conflicts and Obstacles, the available objective or branching decision—not the resistance to it—must remain central. Do not decide {{user}}'s action, answer, consent, or commitment.",
+        avoid: "Do not substitute a crisis, obstacle, revelation, or forced decision for a genuine choice. Unlike Conflicts and Obstacles, the available objective or branching decision—not the resistance to it—must remain central.",
         completion: "A complete candidate states the available goal or choice, why it matters now, and what distinct paths or stakes remain open.",
         novelty: "objective, offer, dilemma, available path, stake, resource, or decision owner",
     },

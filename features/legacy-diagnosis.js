@@ -183,7 +183,7 @@ export function finalizeLegacyAudit(result, parsed, outputLanguage, allowCorrect
             .filter(value => CHARACTER_BASELINE_FIELD_ID_SET.has(value))
     )].slice(0, 2) : [];
     result.correctionByCode = Object.fromEntries(result.correctionCodes.map(code => {
-        const validated = allowCorrectionFallback ? null : validateAuditCorrection(parsed.corrections?.[code], parsed.next_corrections?.[code], code);
+        const validated = allowCorrectionFallback ? null : validateAuditCorrection(parsed.corrections?.[code], parsed.next_corrections?.[code], code, result.ratings[code]);
         const generated = validated?.correction || '';
         const instruction = generated || GENRE_CORRECTION_MODULES[code];
         return [code, formatAuditCorrectionInstruction(instruction, result.ratings[code])];

@@ -2,11 +2,6 @@ import { CHARACTER_BOOST_CORRECTION_CODES, GENRE_CORRECTION_MODULES } from "../c
 import { getGenrePromptLabel } from "../core/storage.js";
 import { getGenreProfile } from "./genre-model.js";
 
-const USER_AGENCY =
-    "Leave {{user}}'s new actions, dialogue, thoughts, feelings, bodily reactions, choices and consent to {{user}}.";
-const ROLEPLAY_OUTPUT =
-    "Write only the roleplay in the established point of view, language and format. Keep these instructions private.";
-
 function section(title, ...lines) {
     return [title, ...lines.filter(Boolean)].join("\n");
 }
@@ -33,7 +28,6 @@ function buildCharacterSection(anchor) {
         "## Character — how {{char}} responds",
         "- Let {{char}} make their own choices from established motives, values and limits, in their own voice. Show justified growth and situational restraint.",
         "- Use the specific shared history, trust, tension and boundaries of this relationship. Carry forward the last action and emotional beat; avoid echoing or mechanically repeating recent expression.",
-        anchor && "Use the character reminder where it fits. The full card and established play govern continuity and identity.",
         anchor && `<character_boost_anchor>\n${anchor}\n</character_boost_anchor>`,
     );
 }
@@ -72,9 +66,8 @@ export function buildGenrePromptText({
     return [
         section(
             "# StoryBooster — ongoing roleplay guidance",
-            "Use this guidance for in-character continuation. For explicit OOC requests, follow the user's requested task and format.",
+            "Apply these notes to in-character continuation.",
             "Carry forward established facts. A one-shot block sets this reply's task and its exceptions.",
-            USER_AGENCY,
         ),
         primaryGenre && buildGenreSection(primaryGenre, supportGenre),
         characterBoostActive && buildCharacterSection(characterBoostAnchor),
@@ -90,8 +83,6 @@ export function buildPlotInjectionPrompt(event, { chaos = false } = {}) {
             ? "Chaos exception: show the occurrence as given, without rationalizing, softening or replacing it for genre, plausibility or continuity. Keep the current scene as the entry point and preserve established facts the event does not displace."
             : "Respond to {{user}}'s latest contribution as the event begins. Keep its central change; adapt only surface details for established facts and spatial continuity.",
         "Let {{char}} react and act in their established voice, within their motives, abilities and relationship boundaries.",
-        USER_AGENCY,
-        ROLEPLAY_OUTPUT,
         `<plot_event>\n${event}\n</plot_event>`,
     );
 }
@@ -103,7 +94,5 @@ export function buildCharacterQuestionInstruction() {
         "Choose any subject without favoring relationship or emotional themes. The scene, genre, profile and relationship may shape delivery; they do not restrict the topic. Keep {{char}}'s voice and in-world knowledge.",
         "Keep the current time, place, positions and situation. Use at most one brief action or one or two short sentences to lead into the question. Introduce no other event or resolution.",
         "Make the question {{char}}'s final spoken line and stop there.",
-        USER_AGENCY,
-        ROLEPLAY_OUTPUT,
     );
 }

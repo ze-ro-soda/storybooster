@@ -193,7 +193,7 @@ async function countPromptTokens(text) {
 
 // @source-order 86
 function getCurrentInjectionPromptSnapshot() {
-    const storyPrompt = runtime.currentStoryInjectionText;
+    const storyPrompt = runtime.storyInjectionPreviewText;
     const plotPrompt = runtime.plotPending ? runtime.currentPlotInjectionText : "";
     return {
         storyPrompt,
@@ -225,7 +225,7 @@ async function openCurrentInjectionPromptViewer() {
     const html = `
         <div id="${popupId}" class="rp-tool-popup">
             <h3>📄 주입 프롬프트</h3>
-            <p class="rp-tool-popup-help">현재 채팅방의 다음 응답에 적용되는 스토리부스터 프롬프트예요. 대괄호 안의 구분 표시는 확인창에만 표시됩니다.</p>
+            <p class="rp-tool-popup-help">현재 채팅방의 다음 일반 응답에 적용할 스토리부스터 프롬프트 미리보기예요. 대괄호 안의 구분 표시는 확인창에만 표시됩니다.</p>
             <div class="rp-tool-popup-stats">
                 <span>${displayCombinedPrompt.length.toLocaleString("ko-KR")}자</span>
                 <span>${tokenInfo.estimated ? "예상 " : ""}${tokenInfo.count.toLocaleString("ko-KR")}토큰</span>

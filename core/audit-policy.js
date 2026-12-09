@@ -1,5 +1,5 @@
 // Both engines choose at most two one-shot repairs using the same ordering.
-import { GENRE_FAILURE_EVIDENCE_MINIMUM, CHARACTER_FAILURE_EVIDENCE_MINIMUM, CHARACTER_INTERPRETATION_FAILURE_EVIDENCE_MINIMUM, RELATIONSHIP_FAILURE_EVIDENCE_MINIMUM, CONTINUITY_FAILURE_EVIDENCE_MINIMUM, CHARACTER_CONSISTENCY_POSITIVE_EVIDENCE_MINIMUM, CHARACTER_INTERPRETATION_POSITIVE_EVIDENCE_MINIMUM } from './constants.js';
+import { CHARACTER_CORRECTION_MAX_CHARS, CHARACTER_CORRECTION_MAX_WORDS, GENRE_FAILURE_EVIDENCE_MINIMUM, CHARACTER_FAILURE_EVIDENCE_MINIMUM, CHARACTER_INTERPRETATION_FAILURE_EVIDENCE_MINIMUM, RELATIONSHIP_FAILURE_EVIDENCE_MINIMUM, CONTINUITY_FAILURE_EVIDENCE_MINIMUM, CHARACTER_CONSISTENCY_POSITIVE_EVIDENCE_MINIMUM, CHARACTER_INTERPRETATION_POSITIVE_EVIDENCE_MINIMUM } from './constants.js';
 import { feedbackValidationError } from './response-validation.js';
 import { normalizeAuditReason, normalizeCharacterCorrectionText } from './text.js';
 
@@ -8,7 +8,7 @@ import { normalizeAuditReason, normalizeCharacterCorrectionText } from './text.j
 export const AUDIT_PROBLEM_IMPACT = Object.freeze({
     character_consistency: { motives: 4, values: 4, boundaries: 4, emotion: 3, voice: 2, vocabulary: 1 },
     continuity: { actions: 4, knowledge: 4, consequences: 4, space: 3, time: 3, emotion: 3 },
-    char_agency: { user_agency: 4, judgment: 4, purpose: 4, execution: 3, initiative: 3, delegation: 3 },
+    char_agency: { judgment: 4, purpose: 4, execution: 3, initiative: 3, delegation: 3 },
     relationship: { boundaries: 4, history: 3, trust: 3, distance: 3, pace: 3, scope: 3 },
     primary_genre: { core: 3, motives: 3, choices: 3, conflict: 3, relationship: 3, consequences: 3 },
     character_interpretation: { individuality: 3, development: 3, softening: 3, balance: 2, situation: 2, nuance: 2 },
@@ -19,7 +19,11 @@ export const AUDIT_PROBLEM_IMPACT = Object.freeze({
 });
 export const AUDIT_FACET_VERDICTS = Object.freeze(['yes', 'no', 'justified', 'temporary', 'no_opportunity', 'uncertain', 'context_missing']);
 export const AUDIT_CORRECTION_MIN_CHARS = 80;
-export const AUDIT_CORRECTION_MAX_CHARS = 1800;
+export const AUDIT_CORRECTION_MAX_CHARS = CHARACTER_CORRECTION_MAX_CHARS;
+export const AUDIT_CORRECTION_POLICY_VERSION = 1;
+const ATTENTION_PREFIX = 'Make one small local repair only; preserve healthy behavior and current scene direction. ';
+const ATTENTION_MAX_CHARS = AUDIT_CORRECTION_MAX_CHARS - ATTENTION_PREFIX.length;
+const ATTENTION_MAX_WORDS = CHARACTER_CORRECTION_MAX_WORDS - ATTENTION_PREFIX.trim().split(/\s+/u).length;
 // Under-realization is not a contradiction. Repeated concrete missed opportunities
 // can justify one light repair without manufacturing drift or penalizing quietness.
 export const AUDIT_UNDERUSE_CODES = Object.freeze(['primary_genre', 'genre_expression', 'support_texture',
@@ -205,21 +209,28 @@ export function reduceRepetitionEvidence(failedReplies, matches = [], reviewedRe
         evidence: [...new Set([...connected.keys()].map(key => Number(key.split(':')[1])))].sort((a, b) => a - b), exact };
 }
 
+export const AUDIT_NARRATION_SCOPE =
+    'Assess the portrayal, scene and story progression. Who narrates each role and from which point of view are outside this diagnosis.';
+
 export function auditCorrectionWritingPrompt() {
     return [
-        `For each selected target, write one concrete English instruction for the next reply (${AUDIT_CORRECTION_MIN_CHARS}–${AUDIT_CORRECTION_MAX_CHARS} characters). Lead with the action to take and name the diagnosed problem briefly when needed to disambiguate it. Use the shortest wording that preserves the relevant facts and boundaries.`,
+        `For each selected target, write one complete English instruction for the next reply (${AUDIT_CORRECTION_MIN_CHARS}–${AUDIT_CORRECTION_MAX_CHARS} characters and at most ${CHARACTER_CORRECTION_MAX_WORDS} words). Lead with the action to take and name the diagnosed problem briefly when needed. Use the shortest wording that preserves the relevant facts and boundaries.`,
+        `For attention, use at most ${ATTENTION_MAX_CHARS} characters and ${ATTENTION_MAX_WORDS} words to allow for the local-repair instruction added by the extension.`,
         'For attention, make one small repair. For supported underuse, use the current opening to make one underused motive, voice, decision, relationship-specific reaction or genre cue visible. For a stronger problem, include only the context needed to fix it.',
-        'Continue the scene and preserve healthy behavior, supported growth, relationship scope, temporary exceptions and user agency. Give a local action through dialogue, behavior, choice, pacing or consequences; do not invent a new event or reset the scene to make a repair.',
+        'Continue the scene and preserve healthy behavior, supported growth, relationship scope and temporary exceptions. Give a local action through dialogue, behavior, choice, pacing or consequences; do not invent a new event or reset the scene to make a repair.',
+        'Focus repairs on the diagnosed issue. Omit instructions about narrative point of view or who writes a role.',
         'Give next_corrections as one sentence in the requested output language, 10–140 characters, describing the same repair. Repetition and continuity alone need no character focus fields.',
     ].join(' ');
 }
 
-export function validateAuditCorrection(text, summary, code) {
+export function validateAuditCorrection(text, summary, code, rating) {
     const invalid = (kind, group) => { throw feedbackValidationError(kind, `${group}.${code}`); };
     if (text === undefined) invalid('field_missing', 'corrections');
     if (typeof text !== 'string') invalid('field_type', 'corrections');
     const clean = text.replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').trim();
-    if (clean.length > AUDIT_CORRECTION_MAX_CHARS) invalid('field_too_long', 'corrections');
+    const maxChars = rating === 'attention' ? ATTENTION_MAX_CHARS : AUDIT_CORRECTION_MAX_CHARS;
+    const maxWords = rating === 'attention' ? ATTENTION_MAX_WORDS : CHARACTER_CORRECTION_MAX_WORDS;
+    if (clean.length > maxChars || (clean.match(/\S+/gu)?.length ?? 0) > maxWords) invalid('field_too_long', 'corrections');
     const normalized = normalizeCharacterCorrectionText(clean);
     if (normalized.length < AUDIT_CORRECTION_MIN_CHARS) invalid('field_too_short', 'corrections');
     if (summary === undefined) invalid('field_missing', 'next_corrections');
@@ -230,8 +241,7 @@ export function validateAuditCorrection(text, summary, code) {
 }
 
 export function formatAuditCorrectionInstruction(text, rating) {
-    const localRepair = 'Make one small local repair only; preserve healthy behavior and current scene direction. ';
-    return normalizeCharacterCorrectionText(rating === 'attention' ? localRepair + text : text);
+    return rating === 'attention' ? ATTENTION_PREFIX + text : text;
 }
 
 export const AUDIT_CORRECTION_ORDER = Object.freeze(['character_consistency', 'continuity', 'char_agency', 'relationship', 'primary_genre', 'character_interpretation', 'genre_expression', 'support_texture', 'scene_density', 'repetition']);

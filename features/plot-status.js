@@ -25,7 +25,7 @@ export function plotDecisionReason(decision, { prepared = false } = {}) {
         duplicate: '최근 사건과 겹칠 가능성이 있어', unsafe_insertion: '현재 장면에 새 계기를 넣기 적절하지 않아',
         uncertain_safety: '사건이 현재 장면과 유저 행동에 맞는지 판단할 근거가 부족해',
         uncertain_candidate: '최신 장면과 준비한 사건이 맞는지 확인할 정보가 부족해',
-        candidate_mismatch: '준비한 사건이 최신 장면이나 유저 선택권에 맞지 않아',
+        candidate_mismatch: '준비한 사건이 최신 장면이나 유저가 정한 방향에 맞지 않아',
         no_supported_opening: '정체나 자연스러운 사건 계기를 뒷받침할 근거가 부족해',
     };
     return `${reasons[plotDecisionBlockReason(decision)]} ${skipped}`;

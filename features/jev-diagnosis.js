@@ -1,5 +1,5 @@
 import { feedbackValidationError } from '../core/response-validation.js';
-import { AUDIT_PROBLEM_IMPACT, AUDIT_UNDERUSE_CODES, auditUnderusePrompt, summarizeAuditUnderuse, resolveAuditFailureRating, AUDIT_CORRECTION_MIN_CHARS, AUDIT_CORRECTION_MAX_CHARS, auditCorrectionWritingPrompt, formatAuditCorrectionInstruction, hasSufficientCharacterFacets, reduceRepetitionEvidence, validateAuditCorrection, DEFERRED_AUDIT_FEEDBACK_PROMPT, DIRECT_AUDIT_FAILURE_PROMPT, CHARACTER_OPPORTUNITY_POLICY, hasAuditPositiveObservation, normalizeDeferredAuditFeedback } from '../core/audit-policy.js';
+import { AUDIT_PROBLEM_IMPACT, AUDIT_UNDERUSE_CODES, auditUnderusePrompt, summarizeAuditUnderuse, resolveAuditFailureRating, AUDIT_CORRECTION_MIN_CHARS, AUDIT_CORRECTION_MAX_CHARS, auditCorrectionWritingPrompt, formatAuditCorrectionInstruction, hasSufficientCharacterFacets, reduceRepetitionEvidence, validateAuditCorrection, AUDIT_NARRATION_SCOPE, DEFERRED_AUDIT_FEEDBACK_PROMPT, DIRECT_AUDIT_FAILURE_PROMPT, CHARACTER_OPPORTUNITY_POLICY, hasAuditPositiveObservation, normalizeDeferredAuditFeedback } from '../core/audit-policy.js';
 import { normalizeJevDecisionTrace } from '../core/jev-trace.js';
 import { getJevProblemImpact, rankJevCorrections } from './jev-policy.js';
 import { requestJev } from '../core/jev-client.js';
@@ -7,7 +7,7 @@ import { getGenreProfile, getGenreProfileAuditStandard } from './genre-model.js'
 import { JEV_FACETS, buildJevFacetQuestions, isCharacterPortrayalDimension } from './jev-facets.js';
 import { AUDIT_EVIDENCE_MAX_ITEMS, AUDIT_WRITING_OUTPUT_TOKENS, CHARACTER_BASELINE_FIELD_IDS } from '../core/constants.js';
 import { extractJsonObject } from '../core/responses.js';
-import { getAuditReasonMaxChars, getAuditReasonSchemaMaxChars, normalizeAuditReason, normalizeCharacterCorrectionText } from '../core/text.js';
+import { getAuditReasonMaxChars, getAuditReasonSchemaMaxChars, normalizeAuditReason } from '../core/text.js';
 
 // These are routing thresholds for this development build, not accuracy rates.
 export const JEV_CONFIDENCE_MIN = 0.65;
@@ -52,7 +52,7 @@ export function createJevAuditState(selection, transcript) {
         selected_character_baseline: String(selection.characterBaseline || ''),
         underuse_policy: auditUnderusePrompt(false),
         roleplay: transcript,
-        safeguards: 'Preserve user agency. Quiet daily life and emotional progress count as progress. Baseline traits are possibilities, not a per-reply checklist. Allow supported natural growth and relationship-specific change. Separate a temporary reaction, restraint, coercion or concealment from permanent drift. Unavailable context is not proof of normality.',
+        safeguards: `${AUDIT_NARRATION_SCOPE} Quiet daily life and emotional progress count as progress. Baseline traits are possibilities, not a per-reply checklist. Allow supported natural growth and relationship-specific change. Separate a temporary reaction, restraint, coercion or concealment from permanent drift. Unavailable context is not proof of normality.`,
     };
 }
 
@@ -364,7 +364,7 @@ export async function writeJevFeedback(result, selection, transcript, requestFee
                 const field = `corrections.${code}`;
                 if (p.corrections[code] === undefined) invalid('field_missing', field);
                 if (typeof p.corrections[code] !== 'string') invalid('field_type', field);
-                const validated = validateAuditCorrection(p.corrections[code], p.next_corrections[code], code);
+                const validated = validateAuditCorrection(p.corrections[code], p.next_corrections[code], code, result.ratings[code]);
                 corrections[code] = formatAuditCorrectionInstruction(validated.correction, result.ratings[code]);
                 const summaryField = `next_corrections.${code}`;
                 if (p.next_corrections[code] === undefined) invalid('field_missing', summaryField);
@@ -378,6 +378,6 @@ export async function writeJevFeedback(result, selection, transcript, requestFee
         },
     });
     return { ...result, reasons: { ...result.reasons, ...text.reasons }, correctionByCode: text.corrections, correctionSummaries: text.next_corrections,
-        correctionText: normalizeCharacterCorrectionText(characterTargets.map(c => text.corrections[c]).join('\n\n')),
+        correctionText: '',
         characterFocusFields: text.character_focus_fields, correctionGeneration: 'generated' };
 }
