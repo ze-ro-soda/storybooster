@@ -2,6 +2,8 @@
 
 SillyTavern 롤플레이의 **장르감·캐릭터성·다음 전개**를 보조하는 확장입니다.
 
+[스토리부스터 사용 가이드](https://ze-ro-soda.github.io/storybooster/)
+
 ## 주요 기능
 
 | 기능 | 설명 |
