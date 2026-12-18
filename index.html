@@ -1,0 +1,1160 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="SillyTavern 스토리부스터 설치와 공통 설정, 장르·캐릭터·플롯 부스터 사용법.">
+  <title>스토리부스터 사용 가이드</title>
+  <script>(() => {
+  let theme;
+  try {
+    theme = localStorage.getItem("storybooster-guide-theme");
+  } catch {
+    // A standalone file can run with storage blocked.
+  }
+  if (theme !== "light" && theme !== "dark") {
+    theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+  <style>:root {
+  color-scheme: light;
+  color: var(--body-text);
+  background: var(--page);
+  font-family: "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --ink: #19344f;
+  --text: #40576e;
+  --blue: #2d5e96;
+  --line: #ccdbe9;
+  --pale: #ecf4fe;
+  --surface: #fff;
+  --page: #f5f8fc;
+  --body-text: #223850;
+  --focus: #366fb0;
+  --link-hover: #183e68;
+  --install-edge: #b6cde7;
+  --install-start: #e8f2ff;
+  --install-end: #f1f7ff;
+  --input-edge: #b9cce0;
+  --button-edge: #284f7e;
+  --button-fill: #315d91;
+  --button-hover: #244b7a;
+  --soft-line: #e4ebf4;
+  --callout-border: #80a7d5;
+  --input-fill: #f7faff;
+  --hint: #526c84;
+  --selected-fill: #eaf4fe;
+  --secondary: #2a537e;
+  --target: #184978;
+  --target-underline: #658fc0;
+  font-synthesis: none;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e4edf8;
+  --text: #c1d0df;
+  --blue: #9cc7fa;
+  --line: #3a4e66;
+  --pale: #253951;
+  --surface: #1c2a3a;
+  --page: #131e2a;
+  --body-text: #d3e1f0;
+  --focus: #99c7ff;
+  --link-hover: #cae4ff;
+  --install-edge: #466387;
+  --install-start: #21364e;
+  --install-end: #1c2a3a;
+  --input-edge: #49627d;
+  --button-edge: #6a98cc;
+  --button-fill: #355e96;
+  --button-hover: #2a4b7a;
+  --soft-line: #33455a;
+  --callout-border: #7da9dc;
+  --input-fill: #223245;
+  --hint: #b4c7dc;
+  --selected-fill: #294564;
+  --secondary: #bad8fb;
+  --target: #cae4ff;
+  --target-underline: #91baf0;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+a { color: var(--blue); text-underline-offset: .2em; }
+a:hover { color: var(--link-hover); }
+p, h1, h2, h3, h4, dl, dd { margin: 0; }
+p, li, dd { line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; }
+strong { color: var(--ink); }
+[hidden] { display: none !important; }
+.skip-link { position: fixed; top: .5rem; left: .5rem; z-index: 1; padding: .55rem .7rem; background: var(--surface); transform: translateY(-150%); }
+.skip-link:focus { transform: none; }
+.guide { width: min(54rem, calc(100% - 2.5rem)); margin-inline: auto; }
+.guide-header { padding-top: clamp(1.65rem, 5vw, 3.65rem); }
+h1 { color: var(--ink); font-size: clamp(1.68rem, 4.5vw, 2.85rem); line-height: 1.22; letter-spacing: -.06em; }
+h1 span { font-size: .84em; margin-right: .18em; }
+h2 { color: var(--ink); font-size: clamp(1.2rem, 2.6vw, 1.55rem); letter-spacing: -.045em; line-height: 1.32; }
+h2 span { display: inline-block; margin-right: .22em; }
+h3, h4 { color: var(--ink); line-height: 1.42; }
+.manual-section h3 { font-size: 1.03rem; margin: .95rem 0 .24rem; letter-spacing: -.025em; }
+.manual-section h3 + p { color: var(--text); font-size: .94rem; }
+.intro { color: var(--text); margin-top: 1rem; }
+.install { margin-top: .95rem; padding: clamp(.85rem, 2.7vw, 1.35rem); border: 1px solid var(--install-edge); border-radius: .78rem; background: linear-gradient(110deg, var(--install-start), var(--install-end)); scroll-margin-top: 1rem; }
+.install-link { display: flex; align-items: stretch; gap: .45rem; margin-top: .5rem; }
+#install-url { flex: 1; display: flex; align-items: center; min-width: 0; padding: .56rem .7rem; border: 1px solid var(--input-edge); border-radius: .45rem; background: var(--surface); font: .86rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.copy-button { flex: 0 0 auto; align-self: stretch; min-height: 2.55rem; padding: .42rem .72rem; border: 1px solid var(--button-edge); border-radius: .45rem; background: var(--button-fill); color: white; font: inherit; font-size: .88rem; font-weight: 750; cursor: pointer; }
+.copy-button:hover { background: var(--button-hover); }
+.copy-status { min-height: 0; margin-top: .28rem; color: var(--secondary); font-size: .82rem; }
+.copy-status:empty { margin-top: 0; }
+.steps { margin: .65rem 0 0; padding-left: 1.35rem; display: grid; gap: .24rem; }
+.steps li::marker { color: var(--blue); font-weight: 760; }
+.install-steps { color: var(--text); font-size: .9rem; }
+.section-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; margin: 1.2rem 0 .95rem; }
+.section-nav a { padding: .53rem .25rem; min-height: 2.65rem; display: flex; align-items: center; justify-content: center; gap: .28rem; border: 1px solid var(--line); border-radius: .47rem; background: var(--surface); font-size: .89rem; font-weight: 730; text-decoration: none; white-space: nowrap; }
+.section-nav a:hover { background: var(--pale); }
+.manual-section { padding: clamp(.98rem, 3vw, 1.55rem); margin-bottom: .82rem; border: 1px solid var(--line); border-radius: .74rem; background: var(--surface); scroll-margin-top: .75rem; }
+.section-intro { margin-top: .4rem; color: var(--text); }
+.setting-list { margin-top: .7rem; font-size: .95rem; }
+.setting-list > div { padding-block: .49rem; border-top: 1px solid var(--soft-line); display: grid; grid-template-columns: minmax(9.75rem, .43fr) minmax(0, 1fr); gap: .25rem .75rem; }
+.setting-list > div:last-child { border-bottom: 1px solid var(--soft-line); }
+.setting-list dt { color: var(--ink); font-weight: 740; }
+.setting-list dd { color: var(--text); }
+.outcome { margin-top: .73rem; border-left: 3px solid var(--callout-border); border-radius: 0 .4rem .4rem 0; padding: .42rem .66rem; background: var(--pale); color: var(--text); font-size: .92rem; }
+.outcome strong { margin-right: .28rem; }
+details { margin-top: .42rem; }
+details + details { border-top: 1px solid var(--soft-line); margin-top: .18rem; padding-top: .12rem; }
+.setting-list + details, .outcome + details { margin-top: .72rem; }
+summary { width: fit-content; min-height: 2.2rem; padding: .33rem .3rem; color: var(--blue); cursor: pointer; font-size: .92rem; font-weight: 725; word-break: keep-all; }
+summary:hover { text-decoration: underline; text-underline-offset: .18em; }
+.detail-content { margin: .02rem 0 .35rem .27rem; padding: .18rem .62rem .28rem; border-left: 2px solid var(--line); color: var(--text); font-size: .91rem; }
+.detail-content p + p { margin-top: .45rem; }
+.detail-content .steps { margin: .15rem 0 .55rem; }
+.compact-list { margin: .45rem 0; padding-left: 1.35rem; }
+.compact-list li + li { margin-top: .18rem; }
+.catalog h4 { margin: .75rem 0 .22rem; font-size: .88rem; }
+.catalog h4:first-child { margin-top: .21rem; }
+.catalog-list { margin-top: .25rem; font-size: .87rem; }
+.catalog-list > div { padding-block: .36rem; grid-template-columns: minmax(8.3rem, .32fr) minmax(0, 1fr); }
+.catalog-list + p { margin-top: .45rem; }
+.guide-footer { display: flex; align-items: center; justify-content: space-between; gap: .55rem; padding: .5rem 0 1.65rem; color: var(--text); font-size: .81rem; }
+.footer-links { display: flex; flex-wrap: wrap; gap: .3rem .8rem; }
+@media (max-width: 580px) {
+  .guide { width: calc(100% - 1.25rem); }
+  .section-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setting-list > div { grid-template-columns: minmax(0, 1fr); gap: .12rem; }
+  #install-url { font-size: .79rem; padding-inline: .52rem; }
+  .copy-button { font-size: .79rem; padding-inline: .52rem; }
+  .guide-footer { flex-wrap: wrap; }
+}
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.skip-link { z-index: 5; }
+.guide-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; margin-top: 1.05rem; }
+.guide-search, .quick-links { min-width: 0; padding: .88rem clamp(.85rem, 2.5vw, 1.18rem); border: 1px solid var(--line); border-radius: .74rem; background: var(--surface); }
+.guide-search h2, .quick-links h2 { font-size: 1.12rem; }
+.search-field { display: flex; gap: .4rem; margin-top: .5rem; }
+#guide-query { min-width: 0; flex: 1; min-height: 2.65rem; padding: .43rem .64rem; color: var(--ink); background: var(--input-fill); border: 1px solid var(--input-edge); border-radius: .43rem; font: inherit; }
+#guide-query::placeholder { color: var(--hint); }
+.search-clear { min-height: 2.65rem; padding-inline: .56rem; border: 1px solid var(--line); border-radius: .43rem; background: var(--surface); color: var(--blue); font: inherit; font-size: .85rem; cursor: pointer; }
+.search-clear:hover { background: var(--pale); }
+.search-count { padding-top: .3rem; color: var(--text); font-size: .86rem; }
+.search-count:empty { display: none; }
+.search-results, .quick-links ul { list-style: none; margin: .48rem 0 0; padding: 0; }
+.search-results li { border-top: 1px solid var(--soft-line); }
+.search-results a { display: block; padding: .52rem .3rem; text-decoration: none; }
+.search-results a:hover { background: var(--pale); }
+.search-results strong { color: var(--blue); }
+.search-results span { display: inline-block; margin-left: .5rem; color: var(--hint); font-size: .77rem; }
+.search-results p { color: var(--text); font-size: .89rem; }
+.quick-links ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+.quick-links a { display: flex; min-height: 2.65rem; align-items: center; justify-content: space-between; gap: .25rem; height: 100%; padding: .38rem .55rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--input-fill); color: var(--secondary); font-size: .86rem; font-weight: 650; text-decoration: none; }
+.quick-links a:hover { background: var(--pale); }
+.quick-links a span { flex: none; }
+#guide-search, .manual-section, [data-find] { scroll-margin-top: 1rem; }
+[data-find]:target > :is(h2, h3, summary, dt) { color: var(--target); text-decoration: underline; text-decoration-color: var(--target-underline); text-underline-offset: .22em; }
+.catalog-list > [data-find]:target { background: var(--selected-fill); }
+@media (min-width: 660px) {
+  .section-nav { position: sticky; z-index: 2; top: .35rem; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(4.6rem, .5fr); }
+  #guide-search, .manual-section, [data-find] { scroll-margin-top: 4rem; }
+}
+@media (max-width: 380px) {
+  .quick-links ul { grid-template-columns: minmax(0, 1fr); }
+}
+
+.title-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .55rem 1rem; }
+.guide-preferences { display: flex; gap: .36rem; }
+.preference { display: inline-flex; align-items: center; gap: .24rem; min-height: 2.4rem; padding: .35rem .57rem; border: 1px solid var(--line); border-radius: .45rem; color: var(--blue); background: var(--surface); font: inherit; font-size: .84rem; font-weight: 700; text-decoration: none; cursor: pointer; }
+.preference:hover, .preference[aria-pressed="true"] { background: var(--pale); border-color: var(--input-edge); }
+:lang(en) .section-nav a { white-space: normal; text-align: center; line-height: 1.25; }
+</style>
+</head>
+<body>
+  <a class="skip-link" href="#install">설치 안내로 건너뛰기</a>
+  <main class="guide">
+    <header class="guide-header" id="top">
+      <div class="title-row">
+        <h1><span aria-hidden="true">📖</span> 스토리부스터 사용 가이드</h1>
+        <div class="guide-preferences">
+          <button id="language-switch" class="preference" type="button" lang="en" hidden>English</button>
+          <button id="theme-toggle" class="preference" type="button" aria-pressed="false" hidden><span aria-hidden="true">◐</span> 다크 모드</button>
+        </div>
+      </div>
+      <section class="install" id="install" data-find="설치 깃허브 github 주소 복사 소스 터먹스" aria-labelledby="install-title">
+        <h2 id="install-title">설치 링크</h2>
+        <div class="install-link">
+          <a id="install-url" href="https://github.com/ze-ro-soda/storybooster">https://github.com/ze-ro-soda/storybooster</a>
+          <button class="copy-button" id="copy-install" type="button" hidden>주소 복사</button>
+        </div>
+        <p id="copy-status" class="copy-status" role="status"></p>
+        <ol class="steps install-steps">
+          <li>SillyTavern에서 <strong>확장 메뉴 → 확장 설치</strong>를 열고 위 주소를 붙여넣으세요.</li>
+          <li>설치 후 새로고침하고, 사용할 채팅에서 <strong>마법봉 메뉴 → 스토리부스터</strong>를 여세요.</li>
+        </ol>
+        <details id="zip-update" data-find="업데이트 압축파일 zip manifest 버전 중복">
+          <summary>ZIP으로 설치하거나 업데이트하기</summary>
+          <div class="detail-content">
+            <ol class="steps">
+              <li>ZIP을 풀고 처음 설치한다면 안쪽 <strong>storybooster</strong> 폴더를 SillyTavern의 제3자 확장 폴더에 넣으세요.</li>
+              <li>업데이트라면 <strong>manifest.json</strong>이 있는 기존 설치 폴더에 ZIP 안쪽 <strong>storybooster</strong> 폴더의 내용물을 덮어쓰세요. 백업 폴더는 SillyTavern이 확장을 읽는 위치 밖에 보관하세요.</li>
+              <li>SillyTavern을 재시작하고 브라우저를 새로고침한 뒤, 스토리부스터 창 제목 옆의 버전을 확인하세요.</li>
+            </ol>
+          </div>
+        </details>
+      </section>
+      <p class="intro">롤플을 오래 이어가도 처음 고른 이야기의 분위기와 캐릭터 설정이 살아 있도록 도와주는 SillyTavern 확장이에요. 전개가 막히면 현재 장면에 이어갈 사건도 만들 수 있어요. 필요한 부스터부터 하나씩 켜서 쓰면 돼요.</p>
+    </header>
+
+    <div class="guide-tools">
+      <section class="guide-search" id="guide-search" aria-labelledby="guide-search-title" hidden>
+        <h2 id="guide-search-title">가이드 검색</h2>
+        <form id="search-form" role="search" aria-labelledby="guide-search-title">
+          <label for="guide-query" class="sr-only">검색어</label>
+          <div class="search-field">
+            <input id="guide-query" type="search" placeholder="예: 캐붕, 자동 랜덤박스, 앵커 갱신" autocomplete="off" aria-controls="search-results">
+            <button type="button" class="search-clear" id="search-clear" hidden>지우기</button>
+          </div>
+        </form>
+        <p class="search-count" id="search-count" role="status"></p>
+        <ol class="search-results" id="search-results" hidden></ol>
+      </section>
+      <section class="quick-links" aria-labelledby="quick-title">
+        <h2 id="quick-title">지금 하려는 일</h2>
+        <ul>
+          <li><a href="#genre-selection">이 채팅에 장르를 넣고 싶어요 <span aria-hidden="true">↗</span></a></li>
+          <li><a href="#character-check">캐릭터가 설정과 다르게 말해요 <span aria-hidden="true">↗</span></a></li>
+          <li><a href="#audit-retry">번역한 뒤 진단이 멈췄어요 <span aria-hidden="true">↗</span></a></li>
+          <li><a href="#plot-generate">다음 사건을 만들고 싶어요 <span aria-hidden="true">↗</span></a></li>
+          <li><a href="#automatic-plot">자동 랜덤박스가 안 나와요 <span aria-hidden="true">↗</span></a></li>
+          <li><a href="#connection-check">연결이 실패했어요 <span aria-hidden="true">↗</span></a></li>
+        </ul>
+      </section>
+    </div>
+
+    <nav class="section-nav" aria-label="사용 가이드 목차">
+      <a href="#settings"><span aria-hidden="true">⚙️</span> 공통 설정</a>
+      <a href="#genre"><span aria-hidden="true">🎭</span> 장르 부스터</a>
+      <a href="#character"><span aria-hidden="true">👤</span> 캐릭터 부스터</a>
+      <a href="#plot"><span aria-hidden="true">🎲</span> 플롯 부스터</a>
+      <a href="#guide-search" id="search-jump" hidden>⌕ 검색</a>
+    </nav>
+
+    <section class="manual-section" id="settings" data-find="전역 기본 공통 세팅 프로필 자동진단 연결" aria-labelledby="settings-title">
+      <h2 id="settings-title"><span aria-hidden="true">⚙️</span> 공통 설정</h2>
+      <p class="section-intro">상단 <strong>확장 메뉴 → 스토리부스터</strong>에서 전체 채팅에 적용할 설정을 바꿔요. 캐릭터와 대화하며 사용하는 기능은 채팅창 <strong>마법봉 메뉴 → 스토리부스터</strong>에 있어요.</p>
+      <dl class="setting-list">
+        <div><dt>사용 기능</dt><dd>장르·캐릭터·플롯 부스터를 각각 켜고 끌 수 있어요. 사용을 끄면 저장했던 설정은 보관되고 해당 기능의 적용이 멈춰요.</dd></div>
+        <div><dt>장르/캐릭터 진단 프로필</dt><dd>장르 추천, 장르·캐릭터 진단, 캐릭터 기준·앵커 생성에 사용할 모델이에요.</dd></div>
+        <div><dt>플롯 프로필</dt><dd>플롯 후보를 생성하거나 <strong>다듬기</strong>·<strong>새 방향</strong>으로 다시 만들 때 쓸 모델이에요.</dd></div>
+        <div><dt>자동 진단 주기</dt><dd>기본은 새 AI 답변 <strong>10회마다</strong>예요. 5~15회로 조절하거나 끌 수 있어요. 켜 둔 장르·캐릭터 기능과, 허용한 채팅의 자동 랜덤박스를 함께 살펴봐요.</dd></div>
+      </dl>
+      <p class="outcome"><strong>처음 쓰는 경우</strong> 연결은 <strong>현재 채팅 연결 사용</strong>으로 두고 시작해도 돼요. 진단이나 플롯 후보를 다른 모델로 만들고 싶을 때만 프로필을 지정하세요. <strong>주입 후 AI 응답 생성</strong>으로 받는 실제 롤플 답변은 현재 채팅 모델이 작성해요.</p>
+
+      <div class="topic" id="audit-results" data-find="보류 판단 주의 이탈 약화 다음 1회 보정 보강">
+        <h3>진단 결과 읽는 법</h3>
+        <p>바로 점검하고 싶으면 장르 또는 캐릭터 탭에서 <strong>지금 진단하기</strong>를 누르세요. 자동 진단을 꺼도 이 버튼과 상시 부스팅은 쓸 수 있어요. <strong>최근 진단 결과</strong>의 항목을 누르면 판단 이유가 나와요.</p>
+        <dl class="setting-list">
+          <div><dt>안정·활성</dt><dd>이번 장면에서 확인할 수 있는 장르 방향이나 캐릭터 설정이 잘 드러났어요.</dd></div>
+          <div><dt>주의·약화·이탈·편향·반복 감지</dt><dd>최근 답변에서 보강할 지점이 발견됐어요. 어떤 대사, 행동, 묘사가 근거였는지 항목을 눌러 확인할 수 있어요.</dd></div>
+          <div><dt>판단 보류</dt><dd>지금 판단하기에는 근거가 부족한 항목이에요. 확인된 부분이 있다면 피드백에서 아직 판단하기 어려운 부분과 함께 볼 수 있어요. 상시 부스팅은 계속돼요.</dd></div>
+        </dl>
+        <p class="outcome"><strong>다음 응답 1회 보강</strong> 진단에서 보강이 필요한 것으로 확인된 항목은 최대 두 개까지 다음 일반 답변에 한 번 반영돼요. 원하면 결과에서 직접 보강을 선택할 수 있고, 예약은 <strong>이번 보정 적용 안 하기</strong>로 취소해요.</p>
+      </div>
+      <details id="audit-retry" data-find="번역 번역기 리롤 수정 편집 자동진단 안돼 안됨 밀림 취소 재진단 대기 스와이프">
+        <summary>번역하거나 리롤하면 자동 진단이 어떻게 되나요?</summary>
+        <div class="detail-content">
+          <p>예를 들어 10번째 답변을 번역하거나 편집하는 중에 자동 진단이 취소됐다면, 내용이 안정된 뒤 <strong>같은 10번째 답변</strong>으로 한 번 더 진단해요. 재진단도 내용 변경으로 취소되면 다음 새 AI 답변이 끝날 때까지 기다려요.</p>
+          <p>같은 자리에 다시 생성한 리롤·스와이프는 새 답변 횟수에 추가되지 않아요. 이미 진단이 끝난 답변을 리롤했을 때도 자동 진단을 중복해서 실행하지 않아요.</p>
+        </div>
+      </details>
+      <details id="new-chat" data-find="새채팅 새방 가져오기 복사 초기화">
+        <summary>어떤 설정이 새 채팅으로 이어지나요?</summary>
+        <div class="detail-content">
+          <p>같은 캐릭터 카드로 새 채팅을 열고 첫 메시지를 보내기 전에 스토리부스터를 열면 <strong>이전 설정 가져오기</strong>나 <strong>새로 시작</strong>을 고를 수 있어요.</p>
+          <p>가져오는 항목은 주·보조 장르, 이 채팅에서 사용할 캐릭터 기준 버전, 비밀모드, 자동 랜덤박스 허용 여부예요. 진단 기록과 플롯 보관함은 채팅별로 보관돼요. 설정 가져오기에는 별도의 AI 호출이 없어요.</p>
+        </div>
+      </details>
+      <details id="ai-calls" data-find="토큰 비용 청구 요청 호출 상시 주입">
+        <summary>별도 AI 호출이 있는 작업</summary>
+        <div class="detail-content">
+          <dl class="setting-list">
+            <div><dt>별도 요청이 있어요</dt><dd>장르 추천과 진단, 캐릭터 기준·갱신안·앵커 생성, 한글 앵커의 영문 변환, 플롯 생성·다듬기·새 방향이에요. 자동 랜덤박스는 장면에 따라 후보 생성과 적용 전 확인에 추가 요청을 쓸 수 있어요.</dd></div>
+            <div><dt>기존 롤플 요청에 포함돼요</dt><dd>장르·캐릭터 앵커와 준비된 1회 보정은 롤플 요청에 지침을 더해요. 지침만 따로 요청하지 않고, 그 분량은 롤플 모델의 입력 토큰에 포함돼요.</dd></div>
+            <div><dt>저장된 내용을 사용해요</dt><dd>진단 결과 열기, 수동 보강 선택, 기준 비교·복사, 플롯 보관·불러오기에는 AI 요청이 없어요.</dd></div>
+          </dl>
+        </div>
+      </details>
+      <details id="jev" data-find="제브 제브키 jev 제브 연결 나노지피티 나노gpt nanogpt 타입세이프 typesafe">
+        <summary>Jev 진단 연결하기</summary>
+        <div class="detail-content">
+          <p>전역 설정의 <strong>Jev 진단</strong>에서 안내에 동의하고 <strong>Typesafe</strong> 또는 <strong>NanoGPT</strong>를 고르세요. 선택한 제공자의 API 키를 넣고 <strong>키 저장 → 연결 테스트</strong>를 누르면 돼요.</p>
+          <p>Jev는 장르·캐릭터 판정을 맡고, 판단 이유와 보정문은 진단 프로필의 모델이 써요. Jev를 사용할 수 없으면 기본 진단으로 진행해요. 진단할 롤플과 기준은 선택한 제공자에 전달되고, 키는 현재 브라우저에 평문으로 저장돼요.</p>
+        </div>
+      </details>
+      <details id="connection-check" data-find="api 오류 실패 연결안됨 연결프로필 인증키 401 시간초과 응답형식 오류진단로그">
+        <summary>진단·플롯 연결 오류가 났을 때</summary>
+        <div class="detail-content">
+          <ol class="steps">
+            <li>전역 설정에서 <strong>오류 진단 로그</strong>를 열고 실패한 작업이 진단인지, 플롯 후보 생성인지 먼저 확인해요.</li>
+            <li>해당 작업의 연결 프로필을 확인하세요. 프로필이 없거나 목록에서 사라졌다면 다시 지정하거나 <strong>현재 채팅 연결 사용</strong>을 선택해요.</li>
+            <li>인증 실패면 해당 연결의 키를, 시간 초과면 연결 상태와 제공자의 응답을 확인해요. Jev만 연결이 끊겼다면 <a href="#jev">Jev 진단의 연결 테스트</a>를 확인하세요.</li>
+          </ol>
+        </div>
+      </details>
+      <details id="settings-options" data-find="영어 한글 토큰 출력 요금 오류 오류진단 프롬프트 로그 주입">
+        <summary>출력 언어·플롯 토큰·오류 확인</summary>
+        <div class="detail-content">
+          <dl class="setting-list">
+            <div><dt>출력 언어</dt><dd>한국어 또는 영어로 고를 수 있어요. 캐릭터 기준, 장르 추천 이유, 플롯 후보 등 확장이 만드는 결과에 적용돼요.</dd></div>
+            <div><dt>플롯 생성 토큰</dt><dd>후보 답변의 출력 한도예요. 기본 1,200이고 200~4,000에서 조절할 수 있어요. 결과가 실제로 잘리면 한 번 한도를 늘려 다시 요청할 수 있어요.</dd></div>
+            <div><dt>캐릭터 시트 변경 알림</dt><dd>카드의 설명·성격·대화 예시가 바뀌었을 때 캐릭터 기준을 다시 볼지 알려줘요.</dd></div>
+            <div><dt>주입 프롬프트</dt><dd>현재 적용 중인 장르·캐릭터·보정·플롯 지침과 대략적인 입력 분량을 확인해요.</dd></div>
+            <div><dt>오류 진단 로그</dt><dd>실패한 작업과 연결을 확인하는 곳이에요. 프로필을 찾을 수 없으면 해당 프로필을 다시 고르거나 <strong>현재 채팅 연결 사용</strong>으로 바꿔 보세요. 오류를 문의할 때는 이 로그를 복사해 함께 보내면 돼요.</dd></div>
+          </dl>
+        </div>
+      </details>
+    </section>
+
+    <section class="manual-section" id="genre" data-find="장르 앵커 조합 설정" aria-labelledby="genre-title">
+      <h2 id="genre-title"><span aria-hidden="true">🎭</span> 장르 부스터</h2>
+      <p class="section-intro">장면의 분위기뿐 아니라 인물이 무엇을 중요하게 여기고 어떤 선택을 내리는지에도 장르가 드러나도록 도와줘요.</p>
+      <div class="topic" id="genre-selection" data-find="주장르 보조장르 혼합 장르 앵커 선택 부스팅중">
+        <h3>이 채팅에 장르 적용하기</h3>
+        <ol class="steps">
+          <li><strong>장르 부스터</strong> 탭에서 <strong>주 장르</strong> 하나를 고르세요. 이야기의 중심 방향을 잡는 설정이에요.</li>
+          <li>분위기나 세계관의 질감을 더하고 싶으면 <strong>보조 장르</strong>를 골라요. 어울리는 장면에서 주 장르를 뒷받침해요.</li>
+          <li><strong>부스팅 중</strong>이 뜨면 다음 일반 답변부터 <strong>장르 앵커</strong>라는 짧은 영문 지침이 계속 들어가요. 고른 장르는 현재 채팅에 저장돼요.</li>
+        </ol>
+        <p class="outcome"><strong>조합 예시</strong> 판타지에 미스터리를 더하면 세계의 마법 규칙과 관습이 중심에 있고, 단서를 발견할 만한 장면에서는 숨겨진 사정이나 풀리지 않은 질문이 살아나요.</p>
+
+      </div>
+
+      <div class="topic" id="genre-recommend" data-find="추천 롤플 분석 직접 추가 맞춤 장르">
+        <h3>추천받거나 나만의 장르 추가하기</h3>
+        <dl class="setting-list">
+          <div><dt>현재 롤플 분석</dt><dd>최근 대화를 보고 장르를 추천해요. 보조 장르가 마땅치 않으면 주 장르만 추천할 수 있어요. 마음에 드는 결과는 <strong>추천 적용</strong>을 눌러야 반영돼요.</dd></div>
+          <div><dt>원하는 장르 직접 추가</dt><dd>이름과 살리고 싶은 분위기나 전개를 적고 <strong>장르 목록에 추가</strong>를 누르세요. 추가한 장르는 다른 채팅에서도 고를 수 있어요.</dd></div>
+        </dl>
+      </div>
+      <details id="genre-audit" data-find="장르 진단 보조 렌즈 보류 대기 밀도">
+        <summary>장르 진단에서 보는 네 항목</summary>
+        <div class="detail-content">
+          <p><strong>지금 진단하기</strong>를 누르면 최근 AI 답변 최대 10개와 각 답변 직전의 입력을 보고 진단해요.</p>
+          <dl class="setting-list">
+            <div><dt>주 장르</dt><dd>사건과 인물의 선택에서 이야기의 중심 장르가 느껴지는지 봐요.</dd></div>
+            <div><dt>보조 렌즈</dt><dd>기회가 있을 때 보조 장르가 분위기나 갈등을 더하는지 봐요. 그럴 장면이 없으면 <strong>대기</strong>, 보조 장르를 고르지 않았으면 <strong>미사용</strong>으로 표시돼요.</dd></div>
+            <div><dt>장르 표현</dt><dd>묘사, 행동, 사건의 진행이 고른 장르와 어울리는지 봐요.</dd></div>
+            <div><dt>장면 밀도</dt><dd>공간과 감각, 행동의 결과가 장면을 충분히 구체적으로 만드는지 봐요.</dd></div>
+          </dl>
+        </div>
+      </details>
+      <details id="genre-catalog" data-find="장르 종류 선택 분위기 세계관 기본 36">
+        <summary>기본 장르 36종과 각각의 차이</summary>
+        <div class="detail-content catalog">
+          <h4>이야기 장르</h4><dl class="setting-list catalog-list"><div id="genre-slice_of_life" data-find><dt>일상</dt><dd>생활 습관과 작은 필요 속에서 관계와 상황이 조금씩 변합니다.</dd></div>
+<div id="genre-romance" data-find><dt>로맨스</dt><dd>끌림과 관계 변화가 장면의 중심 의미가 되도록 합니다.</dd></div>
+<div id="genre-romcom" data-find><dt>롬콤</dt><dd>로맨스의 진전과 캐릭터다운 상황적 코미디를 함께 강화합니다.</dd></div>
+<div id="genre-drama" data-find><dt>드라마</dt><dd>충돌하는 욕망, 선택의 대가와 감정적 후폭풍을 강화합니다.</dd></div>
+<div id="genre-mystery" data-find><dt>미스터리</dt><dd>단서, 모순, 숨겨진 동기와 풀리지 않은 질문을 중심에 둡니다.</dd></div>
+<div id="genre-action" data-find><dt>액션</dt><dd>위치, 움직임, 속도, 위협과 행동의 직접적인 결과를 선명하게 만듭니다.</dd></div>
+<div id="genre-adventure" data-find><dt>모험</dt><dd>이동, 탐험, 발견과 장애물을 통해 세계와 가능성을 넓힙니다.</dd></div>
+<div id="genre-horror" data-find><dt>공포</dt><dd>감각적 징후, 불확실한 위협과 취약성을 통해 공포를 축적합니다.</dd></div>
+<div id="genre-thriller" data-find><dt>스릴러</dt><dd>추적, 반전, 시간 압박과 좁아지는 선택지로 긴박감을 강화합니다.</dd></div>
+<div id="genre-crime" data-find><dt>범죄</dt><dd>범행, 증거, 은폐, 거래와 책임이 신뢰와 권력에 미치는 영향을 다룹니다.</dd></div>
+<div id="genre-psychological" data-find><dt>심리</dt><dd>억압, 자기기만, 취약성과 서로 다른 해석을 행동과 대화에 드러냅니다.</dd></div>
+<div id="genre-political_intrigue" data-find><dt>정치극·권모술수</dt><dd>이해관계, 동맹, 평판, 협상과 권력 차이를 전개의 핵심으로 만듭니다.</dd></div>
+<div id="genre-survival" data-find><dt>생존</dt><dd>자원, 부상, 지형, 시간과 현실적인 선택의 대가를 강조합니다.</dd></div>
+<div id="genre-coming_of_age" data-find><dt>성장</dt><dd>실수, 책임과 가치관의 변화가 이후의 행동과 관계에 남도록 합니다.</dd></div>
+<div id="genre-tragedy" data-find><dt>비극</dt><dd>욕망, 결함과 되돌리기 어려운 선택에서 발생하는 결과를 강조합니다.</dd></div></dl>
+<h4>분위기·톤</h4><dl class="setting-list catalog-list"><div id="genre-comedy" data-find><dt>코미디</dt><dd>타이밍, 태도 차이, 오해와 예상 밖의 반응에서 웃음을 만듭니다.</dd></div>
+<div id="genre-angst" data-find><dt>앵스트</dt><dd>쉽게 해소되지 않는 정서적 고통, 갈망, 오해와 관계의 상처를 축적합니다.</dd></div>
+<div id="genre-dark" data-find><dt>다크</dt><dd>불길한 감각, 도덕적 불안과 무거운 선택의 결과를 강화합니다.</dd></div>
+<div id="genre-dead_dove" data-find><dt>데드 도브</dt><dd>가혹하고 불편한 소재의 심각성과 결과를 축소·미화하지 않고 일관되게 유지합니다.</dd></div>
+<div id="genre-healing" data-find><dt>힐링</dt><dd>돌봄, 안전, 솔직한 회복과 작지만 분명한 희망을 강화합니다.</dd></div>
+<div id="genre-suspense" data-find><dt>서스펜스</dt><dd>불완전한 정보와 아슬아슬한 실패 가능성을 점진적으로 쌓습니다.</dd></div>
+<div id="genre-gothic" data-find><dt>고딕</dt><dd>쇠락한 공간, 묻힌 과거와 아름다움 속의 불안을 강조합니다.</dd></div>
+<div id="genre-noir" data-find><dt>느와르</dt><dd>도덕적 모호함, 타협된 충성심과 사회적 부패를 강화합니다.</dd></div>
+<div id="genre-cozy" data-find><dt>코지</dt><dd>친밀한 공간, 익숙한 일상과 부담이 크지 않은 관계 변화를 살립니다.</dd></div>
+<div id="genre-melancholic" data-find><dt>멜랑콜리</dt><dd>그리움, 부재, 기억과 사라지는 가능성을 잔잔하게 표현합니다.</dd></div>
+<div id="genre-sexual_tension" data-find><dt>섹텐</dt><dd>시선, 거리, 암시와 절제된 접촉으로 해소되지 않은 긴장을 축적합니다.</dd></div>
+<div id="genre-desire" data-find><dt>욕망</dt><dd>강한 끌림, 갈망과 절제·충동 사이의 심리적 압력을 강화합니다.</dd></div>
+<div id="genre-adult" data-find><dt>NSFW</dt><dd>성인 캐릭터 사이의 노골적이고 지속적인 성적 장면을 관계와 서사의 흐름에 맞춰 전개합니다.</dd></div></dl>
+<h4>세계관</h4><dl class="setting-list catalog-list"><div id="genre-fantasy" data-find><dt>판타지</dt><dd>마법, 문화와 세계 규칙이 일상과 선택에 실제로 작용하도록 합니다.</dd></div>
+<div id="genre-scifi" data-find><dt>SF</dt><dd>기술, 사회 체계와 낯선 환경이 생활과 관계에 미치는 영향을 강조합니다.</dd></div>
+<div id="genre-historical" data-find><dt>시대극</dt><dd>시대의 물질문화, 신분, 제도와 관습을 행동과 전개에 반영합니다.</dd></div>
+<div id="genre-supernatural" data-find><dt>초자연</dt><dd>기이한 존재·현상과 일관된 규칙 및 대가를 강화합니다.</dd></div>
+<div id="genre-urban_fantasy" data-find><dt>어반 판타지</dt><dd>현대 도시 생활과 숨겨진 마법 공동체 및 규칙을 결합합니다.</dd></div>
+<div id="genre-cyberpunk" data-find><dt>사이버펑크</dt><dd>기술, 감시, 기업 권력, 신체 개조와 정보 통제를 중심에 둡니다.</dd></div>
+<div id="genre-post_apocalyptic" data-find><dt>포스트 아포칼립스</dt><dd>붕괴 이후의 자원, 폐허, 공동체와 재건 갈등을 강화합니다.</dd></div>
+<div id="genre-eastern_fantasy" data-find><dt>동양 판타지</dt><dd>동양풍 우주관, 수행, 가문, 의무, 무예와 사회 질서를 강조합니다.</dd></div></dl>
+        </div>
+      </details>
+    </section>
+
+    <section class="manual-section" id="character" data-find="캐릭터 설정 기준 전체요약" aria-labelledby="character-title">
+      <h2 id="character-title"><span aria-hidden="true">👤</span> 캐릭터 부스터</h2>
+      <p class="section-intro">말투, 하고 싶은 일, 상대에 따라 달라지는 태도를 챙기고, 최근 답변이 캐릭터의 성향에서 벗어났는지 확인할 때 써요.</p>
+      <ol class="steps">
+        <li><strong>캐릭터 부스터 → 전체 요약하기</strong>를 눌러요. 카드의 <strong>설명·성격·대화 예시</strong>에서 기준과 앵커를 만들어요. 캐릭터가 선택된 개인 채팅에서 쓸 수 있어요.</li>
+        <li>만들어진 기준을 읽어 보고, 버전이 여럿이라면 <strong>이 채팅에서 사용할 기준</strong>에서 하나를 골라요.</li>
+        <li>선택한 기준의 전용 앵커가 준비돼 <strong>부스팅 중</strong>이 뜨면 평소 답변에 적용돼요.</li>
+      </ol>
+      <dl class="setting-list">
+        <div><dt>캐릭터 기준</dt><dd>캐릭터가 어떤 인물인지 정리한 일곱 항목이에요. 최근 답변을 <strong>진단할 때</strong> 이 기준에 대조해요.</dd></div>
+        <div><dt>캐릭터 전용 상시 앵커</dt><dd>기준에서 중요한 말투·동기·행동·관계 반응을 압축한 문장이에요. <strong>평소 롤플 답변에</strong> 들어가요.</dd></div>
+      </dl>
+
+      <details id="character-check" data-find="캐붕 캐해 말투 다르게 설정 안맞아 캐릭터 부스팅 안됨 점검">
+        <summary>캐릭터가 설정과 다르게 말하거나 행동할 때</summary>
+        <div class="detail-content">
+          <ol class="steps">
+            <li>캐릭터 탭에서 <strong>이 채팅에서 사용할 기준</strong>이 원하는 버전인지 확인해요.</li>
+            <li>최근에 기준을 고쳤다면 <a href="#anchor-edit">전용 상시 앵커</a>도 갱신하고 <strong>부스팅 중</strong> 표시를 확인해요.</li>
+            <li>특정 답변이 계속 마음에 걸리면 <strong>지금 진단하기</strong>를 눌러 최근 답변의 근거를 확인해요. <a href="#audit-results">결과에서 필요한 항목만 1회 보강</a>할 수 있어요.</li>
+          </ol>
+        </div>
+      </details>
+      <h3>캐릭터에 변화가 생겼을 때</h3>
+      <dl class="setting-list">
+        <div><dt>카드를 수정한 경우</dt><dd>변경 안내가 뜨면 <strong>다시 분석하기</strong>로 새 카드 내용을 반영하거나 <strong>기존 기준 유지</strong>를 골라요.</dd></div>
+        <div><dt>롤플 속 인물이 달라진 경우</dt><dd><strong>새 버전 만들기</strong>에서 <strong>요청대로 갱신안 만들기</strong>로 바뀐 방향을 입력하거나, <strong>최근 변화 자동 탐색</strong>으로 이어진 변화를 찾아요.</dd></div>
+        <div><dt>이 채팅에서만 다르게 쓰는 경우</dt><dd><strong>현재 기준 복사본 만들기</strong>로 별도 버전을 만들어요. 같은 갱신본을 쓰는 여러 채팅은 해당 버전을 공유하기 때문에, 한 채팅만 다르게 쓰려면 복사본이 편해요.</dd></div>
+      </dl>
+      <details id="character-revision" data-find="갱신본 새로운 버전 복사 변화 자동 탐색">
+        <summary>갱신안을 검토하고 새 버전으로 저장하기</summary>
+        <div class="detail-content">
+          <ol class="steps">
+            <li><strong>요청대로 갱신안 만들기</strong>는 적어 둔 변화 방향을 중심으로 작성해요. <strong>최근 변화 자동 탐색</strong>은 현재 기준과 최근 AI 답변 최대 20개, 그 직전의 내 입력을 보고 이어진 변화를 찾아요.</li>
+            <li>갱신안의 바뀐 항목을 보고, 반영할 항목을 고르거나 문구를 편집하세요. 핀으로 고정한 항목은 유지돼요.</li>
+            <li><strong>선택 항목으로 새 버전 저장</strong>을 누르면 새 앵커를 만든 뒤 현재 채팅에 갱신본을 선택해요.</li>
+          </ol>
+          <p>갱신안 생성과 새 앵커 생성은 각각 별도의 요청이에요. 갱신본은 캐릭터별로 최대 10개까지 저장할 수 있어요.</p>
+        </div>
+      </details>
+      <details id="anchor-edit" data-find="캐릭터 앵커 갱신 재생성 연필 편집 2400 3600 영문">
+        <summary>기준 일곱 항목과 상시 앵커 편집</summary>
+        <div class="detail-content">
+          <p>기준은 <strong>핵심 정체성, 성격·특성, 가치관·경계, 목표·동기, 행동·의사결정, 대사·감정 표현, 관계 반응</strong>으로 나뉘어요.</p>
+          <ul class="compact-list">
+            <li><strong>📌</strong> 전체 다시 요약할 때 유지할 항목을 고정해요.</li>
+            <li><strong>✏️</strong> 직접 고치고, <strong>↻</strong>은 항목 하나만 다시 만들 때 써요. 원본을 수정하면 별도 갱신본이 생겨요.</li>
+            <li>편집한 설정을 평소 답변에 반영하려면 <strong>캐릭터 전용 상시 앵커</strong> 옆의 <strong>↻</strong>으로 앵커도 갱신하세요.</li>
+          </ul>
+          <p>앵커도 자체적으로 편집할 수 있어요. 한글·영어 직접 입력은 최대 2,400자예요. 한글로 입력하면 영문으로 변환하며, 변환한 영문 앵커는 최대 3,600자까지 들어가요. 실제 롤플에는 영문 앵커를 사용해요.</p>
+        </div>
+      </details>
+      <details id="baseline-compare" data-find="기준 비교 복사 json 백업 복원 내보내기 가져오기">
+        <summary>저장된 두 기준 비교·복사, 백업·복원</summary>
+        <div class="detail-content">
+          <ol class="steps">
+            <li><strong>저장된 기준 비교·편집</strong>에서 A와 B를 고르고 <strong>비교 불러오기</strong>를 누르세요.</li>
+            <li><strong>A 항목 복사</strong>나 <strong>B 항목 복사</strong>로 필요한 항목을 반대쪽 초안에 옮기거나 직접 편집해요.</li>
+            <li>바꾼 쪽의 <strong>A 저장</strong> 또는 <strong>B 저장</strong>을 누르고, 사용할 버전을 확인한 뒤 필요하면 상시 앵커를 갱신하세요.</li>
+          </ol>
+          <p><strong>기준 백업·복원</strong>으로 기준과 앵커를 JSON 파일에 내보내거나 가져올 수 있어요. 비교·복사·저장에는 별도 AI 호출이 없어요.</p>
+        </div>
+      </details>
+      <details id="character-audit" data-find="캐붕 캐해 캐릭터성 해석 능동성 연속성 표현 반복 판단 보류">
+        <summary>캐릭터 진단에서 보는 항목과 예시</summary>
+        <div class="detail-content">
+          <p>현재 채팅에 고른 기준을 바탕으로 최근 AI 답변 최대 10개와 각 답변 직전의 입력을 살펴요.</p>
+          <dl class="setting-list">
+            <div><dt>캐릭터성</dt><dd>말투·행동·선택이 현재 상황과 설정에 어울리는지 봐요.</dd></div>
+            <div><dt>캐릭터 해석</dt><dd>여러 성향 중 한 가지만 강조해서 단순한 인물로 바뀌었는지 봐요.</dd></div>
+            <div><dt>능동성</dt><dd>자기 동기에 따라 선택하고 움직이는지 봐요.</dd></div>
+            <div><dt>관계 반응</dt><dd>지금까지 쌓인 신뢰, 거리, 긴장과 경계가 반응에 드러나는지 봐요.</dd></div>
+            <div><dt>연속성</dt><dd>앞서 벌어진 행동·대화·감정·결과를 이어받는지 봐요.</dd></div>
+            <div><dt>표현 반복</dt><dd>비슷한 표현, 행동이나 관계 반응이 기계적으로 반복되는지 봐요.</dd></div>
+          </dl>
+          <p class="outcome"><strong>상황에 따라 다르게 행동하는 캐릭터</strong> 평소에는 유쾌하고 큰 결정을 앞두면 진지해지는 인물이라면, 한가한 날 농담을 하는 모습도 설정에 맞아요. 중요한 선택 앞에서 농담으로 계속 결정을 미루는 모습은 그 장면의 설정과 어긋나는 보정 근거가 될 수 있어요.</p>
+        </div>
+      </details>
+    </section>
+
+    <section class="manual-section" id="plot" data-find="플롯 전개 생성 적용 언제" aria-labelledby="plot-title">
+      <h2 id="plot-title"><span aria-hidden="true">🎲</span> 플롯 부스터</h2>
+      <p class="section-intro">지금 장면에 보탤 사건이나 다음 전개를 만들어요. 사건 유형을 골라 AI에게 맡길 수도 있고, 생각해 둔 전개를 적어 이어지게 다듬을 수도 있어요.</p>
+      <div class="topic" id="plot-generate" data-find="새 사건 쓰기 전개 추가 생성 사용법 입력창 주입 플롯 적용">
+        <h3>사건 만들고 적용하기</h3>
+        <ol class="steps">
+          <li><strong>자유 생성</strong>에서는 카테고리를 고르고 <strong>사건 생성</strong>을 눌러요. 원하는 사건이 있다면 <strong>내 아이디어 → 내 아이디어로 플롯 작성</strong>을 써요.</li>
+          <li>결과가 마음에 들면 바로 쓰거나 저장하세요. 고칠 부분이 있으면 결과창에서 직접 편집할 수 있어요. <strong>다듬기</strong>는 핵심 방향을 살려 보완하고, <strong>새 방향</strong>은 다른 전개를 다시 만들어요.</li>
+        </ol>
+        <dl class="setting-list">
+          <div><dt>입력창에 넣기</dt><dd>후보를 채팅 입력창으로 옮겨요. 전송 전에 문장을 고치고 직접 메시지를 보낼 때 써요.</dd></div>
+          <div><dt>주입 후 AI 응답 생성</dt><dd>현재 채팅 모델이 그 사건을 한 번 반영해 바로 답변을 써요. 그 결과로 벌어진 일은 이후 대화에 남아요.</dd></div>
+          <div><dt>나중에 쓰기</dt><dd>후보를 이 채팅의 플롯 아이디어 보관함에 저장해요.</dd></div>
+        </dl>
+        <p class="outcome"><strong>어떤 카테고리를 고를까요?</strong> 작은 변화면 <strong>일상·계기</strong>, 확인할 의문이 필요하면 <strong>비밀·단서</strong>, 다른 인물이 들어오길 원하면 <strong>제3자 개입</strong>부터 골라 보세요.</p>
+      </div>
+      <details id="plot-catalog" data-find="카테고리 유형 사건 직접 추가 12">
+        <summary>기본 플롯 카테고리 12종</summary>
+        <div class="detail-content catalog">
+          <dl class="setting-list catalog-list"><div id="plot-discovery" data-find><dt>정보·발견</dt><dd>활용할 수 있는 새로운 사실이나 정보가 드러납니다.</dd></div>
+<div id="plot-clue" data-find><dt>비밀·단서</dt><dd>비밀·흔적·단서가 드러나며 새로운 의문을 남깁니다.</dd></div>
+<div id="plot-npc" data-find><dt>제3자 개입</dt><dd>제3자가 자기 목적을 가지고 현재 상황에 개입합니다.</dd></div>
+<div id="plot-opportunity" data-find><dt>목표·선택</dt><dd>캐릭터가 추구하거나 결정할 목표와 선택이 생깁니다.</dd></div>
+<div id="plot-obstacle" data-find><dt>갈등·장애</dt><dd>현재 맥락에서 저항·욕망의 충돌·현실적인 장애가 생깁니다.</dd></div>
+<div id="plot-relationship" data-find><dt>관계 변화</dt><dd>신뢰·거리·의무·지위·친밀감·권력관계가 변합니다.</dd></div>
+<div id="plot-emotion" data-find><dt>감정 표출</dt><dd>현재 맥락과 캐릭터 성향에 맞는 감정이 그 캐릭터다운 방식으로 드러납니다.</dd></div>
+<div id="plot-environment" data-find><dt>상황 변화</dt><dd>장소·시간·접근 조건 등 현재 장면의 상황이 변합니다.</dd></div>
+<div id="plot-consequence" data-find><dt>결과·후폭풍</dt><dd>이전 선택·약속·갈등·행동의 결과가 현재로 돌아옵니다.</dd></div>
+<div id="plot-everyday" data-find><dt>일상·계기</dt><dd>생활 속 행동·필요·습관에서 상호작용과 작은 관계 변화의 계기가 생깁니다.</dd></div>
+<div id="plot-world" data-find><dt>세계·세력</dt><dd>조직·제도·세력·관습·법이나 세계의 조건이 움직입니다.</dd></div>
+<div id="plot-wildcard" data-find><dt>돌발 변수</dt><dd>현재 장면과 연결되면서도 예상하기 어려운 변수가 생깁니다.</dd></div></dl>
+          <p>자주 쓰는 방향이 목록에 없으면 <strong>플롯 카테고리 직접 추가</strong>에서 이름과 생성 방향을 저장하세요. 다른 채팅에서도 고를 수 있어요.</p>
+        </div>
+      </details>
+      <details id="plot-shelf" data-find="보관함 플롯 저장 나중에 쓰기 내보내기 기록 불러오기">
+        <summary>최근 추천과 플롯 아이디어 보관함</summary>
+        <div class="detail-content">
+          <p>플롯 탭 상단의 <strong>🕘 최근 추천</strong>으로 이 채팅에서 만든 후보를 최대 5개까지 다시 불러올 수 있어요.</p>
+          <p><strong>플롯 아이디어 보관함</strong>에는 채팅당 최대 50개를 넣을 수 있어요. 후보에서 <strong>나중에 쓰기</strong>를 누르거나 보관함에서 <strong>직접 아이디어 쓰기</strong>로 추가하세요.</p>
+          <p>꺼내 써야 할 때는 보관함의 <strong>플롯창으로 불러오기</strong>를 눌러요. 다른 채팅으로 옮기려면 <strong>파일 내보내기·가져오기</strong>로 필요한 항목을 골라요. 저장·편집·불러오기에는 AI가 호출되지 않아요.</p>
+        </div>
+      </details>
+      <details id="secret-mode" data-find="비밀 모드 랜덤박스 미친 랜덤박스 질문박스 숨김">
+        <summary>비밀모드에서 바로 전개하기</summary>
+        <div class="detail-content">
+          <p><strong>자유 생성</strong>에서 <strong>비밀모드</strong>를 켜고 원하는 방식을 고르세요. 후보를 먼저 띄우지 않고 다음 롤플 답변에 바로 담아요.</p>
+          <dl class="setting-list">
+            <div><dt>사건 생성</dt><dd>내가 고른 카테고리의 사건이라도 결과를 미리 읽지 않고 진행할 수 있어요.</dd></div>
+            <div><dt>랜덤박스</dt><dd>카테고리와 결과를 모르는 상태에서 지금 흐름에 어울리는 사건을 만나요.</dd></div>
+            <div><dt>미친 랜덤박스</dt><dd>현재 상황에서 쉽게 예상할 수 없는 뜻밖의 사건 하나를 만나게 돼요.</dd></div>
+            <div><dt>질문박스</dt><dd>지금 시간과 장소에서 캐릭터가 새로운 질문을 던져요. 버튼에는 현재 캐릭터 이름이 표시돼요.</dd></div>
+          </dl>
+        </div>
+      </details>
+      <details id="automatic-plot" data-find="자동 랜덤박스 자동랜박 안나와 안떠 준비 안됨 취소 보류 사건 준비">
+        <summary>자동 랜덤박스 켜기와 상태 확인</summary>
+        <div class="detail-content">
+          <ol class="steps">
+            <li>전역 설정에서 <strong>플롯 부스터</strong>와 <strong>자동 진단 주기</strong>를 켜요.</li>
+            <li>원하는 채팅의 <strong>플롯 → 자동 랜덤박스 → 이 채팅에서 자동 랜덤박스 허용</strong>을 선택해요.</li>
+            <li>같은 곳에서 다음 확인까지 남은 답변 수와 마지막 결과를 볼 수 있어요. <strong>사건 준비됨</strong> 상태에서 <strong>이번 랜덤박스 취소</strong>를 누르면 그 후보만 건너뛰어요.</li>
+          </ol>
+          <p>자동 진단 시점에 새 사건을 보탤 자연스러운 계기가 있으면 후보를 준비해요. 다음 답변 직전에 최신 입력과 후보가 어울리는지 다시 보고, 맞으면 그 답변에 한 번 반영해요. 어울리는 계기가 없으면 기존 장면을 이어가요.</p>
+        </div>
+      </details>
+    </section>
+
+    <footer class="guide-footer">
+      <p>스토리부스터 v1.7.12 기준</p>
+      <div class="footer-links"><a href="https://app.notion.com/p/3b0dda2eb3c28137b26bc092311c0ac8">기존 노션 사용 가이드</a><a href="#top">맨 위로 ↑</a></div>
+    </footer>
+  </main>
+  <template id="guide-english">
+<header class="guide-header" id="top">
+  <div class="title-row">
+    <h1><span aria-hidden="true">📖</span> StoryBooster User Guide</h1>
+    <div class="guide-preferences">
+      <button id="language-switch" class="preference" type="button" lang="ko" hidden>한국어</button>
+      <button id="theme-toggle" class="preference" type="button" aria-pressed="false" hidden><span aria-hidden="true">◐</span> Dark mode</button>
+    </div>
+  </div>
+  <section class="install" id="install" data-find="install GitHub copy address source termux" aria-labelledby="install-title">
+    <h2 id="install-title">Installation link</h2>
+    <div class="install-link">
+      <a id="install-url" href="https://github.com/ze-ro-soda/storybooster">https://github.com/ze-ro-soda/storybooster</a>
+      <button class="copy-button" id="copy-install" type="button" hidden>Copy URL</button>
+    </div>
+    <p id="copy-status" class="copy-status" role="status"></p>
+    <ol class="steps install-steps">
+      <li>In SillyTavern, open <strong>Extensions → Install extension</strong> and paste the URL above.</li>
+      <li>Refresh after installing. Open a chat, then select <strong>Magic Wand menu → StoryBooster</strong>.</li>
+    </ol>
+    <details id="zip-update" data-find="update ZIP archive manifest version duplicate install folder">
+      <summary>Install or update from a ZIP file</summary>
+      <div class="detail-content"><ol class="steps">
+        <li>Extract the ZIP. For a fresh install, place the inner <strong>storybooster</strong> folder in SillyTavern’s third-party extensions folder.</li>
+        <li>For an update, copy the contents of the inner <strong>storybooster</strong> folder into your existing installation folder, where <strong>manifest.json</strong> lives. Keep any backup outside the folders SillyTavern scans for extensions.</li>
+        <li>Restart SillyTavern and refresh the browser. Open StoryBooster and check the version next to its title.</li>
+      </ol></div>
+    </details>
+  </section>
+  <p class="intro">StoryBooster helps bring out your chosen genre and your character’s personality as a SillyTavern roleplay continues. It can also suggest an event when you want to move the scene forward. You can use each booster on its own.</p>
+  <p class="intro">This guide translates StoryBooster’s button names. The extension may display labels such as <strong>Summarize All</strong> (<span lang="ko">전체 요약하기</span>) in Korean.</p>
+</header>
+
+<div class="guide-tools">
+  <section class="guide-search" id="guide-search" aria-labelledby="guide-search-title" hidden>
+    <h2 id="guide-search-title">Search the guide</h2>
+    <form id="search-form" role="search" aria-labelledby="guide-search-title">
+      <label for="guide-query" class="sr-only">Search term</label>
+      <div class="search-field">
+        <input id="guide-query" type="search" placeholder="Try: out of character, random box, refresh anchor" autocomplete="off" aria-controls="search-results">
+        <button type="button" class="search-clear" id="search-clear" hidden>Clear</button>
+      </div>
+    </form>
+    <p class="search-count" id="search-count" role="status"></p>
+    <ol class="search-results" id="search-results" hidden></ol>
+  </section>
+  <section class="quick-links" aria-labelledby="quick-title">
+    <h2 id="quick-title">Jump to a task</h2>
+    <ul>
+      <li><a href="#genre-selection">Set a genre for this chat <span aria-hidden="true">↗</span></a></li>
+      <li><a href="#character-check">Fix an out-of-character reply <span aria-hidden="true">↗</span></a></li>
+      <li><a href="#audit-retry">An audit stopped after translation <span aria-hidden="true">↗</span></a></li>
+      <li><a href="#plot-generate">Create the next event <span aria-hidden="true">↗</span></a></li>
+      <li><a href="#automatic-plot">Automatic Random Box isn’t appearing <span aria-hidden="true">↗</span></a></li>
+      <li><a href="#connection-check">Troubleshoot a connection <span aria-hidden="true">↗</span></a></li>
+    </ul>
+  </section>
+</div>
+
+<nav class="section-nav" aria-label="Guide contents">
+  <a href="#settings"><span aria-hidden="true">⚙️</span> General settings</a>
+  <a href="#genre"><span aria-hidden="true">🎭</span> Genre Booster</a>
+  <a href="#character"><span aria-hidden="true">👤</span> Character Booster</a>
+  <a href="#plot"><span aria-hidden="true">🎲</span> Plot Booster</a>
+  <a href="#guide-search" id="search-jump" hidden>⌕ Search</a>
+</nav>
+
+<section class="manual-section" id="settings" data-find="global default settings profile automatic audit connection configuration setup" aria-labelledby="settings-title">
+  <h2 id="settings-title"><span aria-hidden="true">⚙️</span> General settings</h2>
+  <p class="section-intro">Open <strong>Extensions → StoryBooster</strong> for settings shared across chats. In a roleplay chat, open <strong>Magic Wand menu → StoryBooster</strong> to configure that chat.</p>
+  <dl class="setting-list">
+    <div><dt>Enable features</dt><dd>Turn the Genre, Character, and Plot Boosters on or off individually. StoryBooster retains your saved settings when you turn a feature off.</dd></div>
+    <div><dt>Genre/Character audit profile</dt><dd>Used for genre recommendations, genre and character audits, and generating character baselines and anchors.</dd></div>
+    <div><dt>Plot profile</dt><dd>Used to create plot suggestions and to run <strong>Refine</strong> or <strong>New Direction</strong>.</dd></div>
+    <div><dt>Automatic audit interval</dt><dd>The default is every <strong>10 new AI replies</strong>. Choose 5–15 replies or turn it off. The audit checks enabled genre and character features and can check Automatic Random Box for chats where you have enabled it.</dd></div>
+  </dl>
+  <p class="outcome"><strong>Getting started</strong> Leave both profiles on <strong>Use Current Chat Connection</strong> to use your roleplay model. Pick a separate profile if you want a different model for audits or plot suggestions. <strong>Inject and Generate Reply</strong> always uses the current chat model for the actual roleplay reply.</p>
+
+  <div class="topic" id="audit-results" data-find="deferred on hold diagnosis rating status evidence correction next reply reinforcement">
+    <h3>Read an audit result</h3>
+    <p>To run a check immediately, choose <strong>Audit Now</strong> in the Genre or Character tab. Manual audits and persistent boosting are available with automatic audits turned off. In <strong>Recent Audit Results</strong>, select an item to read the reasoning.</p>
+    <dl class="setting-list">
+      <div><dt>Stable or active</dt><dd>The relevant genre or character traits show up in the parts of the scene the audit could assess.</dd></div>
+      <div><dt>Attention, weak, drift, bias, or repetition</dt><dd>The audit found an area to improve. Open the item to see which dialogue, actions, or descriptions led to the result.</dd></div>
+      <div><dt>Deferred</dt><dd>The recent replies give too little evidence to assess that item. When there is partial evidence, the feedback can identify what came through and what is still unclear. Persistent boosting continues.</dd></div>
+    </dl>
+    <p class="outcome"><strong>Reinforce Next Reply</strong> An audit can queue corrections for up to two items for the next regular reply. You can also choose an item yourself in the results. Select <strong>Skip This Correction</strong> to cancel the queued correction.</p>
+  </div>
+  <details id="audit-retry" data-find="translation translate edit reroll swipe regenerate auto audit stuck canceled retry delay">
+    <summary>What happens when I translate, edit, or reroll a reply?</summary>
+    <div class="detail-content">
+      <p>If translating or editing the 10th reply cancels an automatic audit, StoryBooster waits for that reply to settle and retries on the <strong>same 10th reply</strong>. If a content change cancels the retry too, StoryBooster waits for the next new AI reply to finish.</p>
+      <p>A reroll or swipe in the same reply slot leaves the new-reply counter unchanged. An already audited reply keeps its place in the schedule when you reroll it.</p>
+    </div>
+  </details>
+  <details id="new-chat" data-find="new chat same character import carry reuse settings copy reset">
+    <summary>What carries over to a new chat?</summary>
+    <div class="detail-content">
+      <p>Start a chat with the same character card and open StoryBooster before sending the first message. Choose <strong>Import Previous Settings</strong> or <strong>Start Fresh</strong>.</p>
+      <p>The import brings over the primary and supporting genres, selected character baseline version, Secret Mode, and Automatic Random Box preference. Each chat has its own audit history and plot shelf. Importing settings makes no AI request.</p>
+    </div>
+  </details>
+  <details id="ai-calls" data-find="tokens cost charge billing credits API calls prompts injection">
+    <summary>Which actions make a separate AI request?</summary>
+    <div class="detail-content"><dl class="setting-list">
+      <div><dt>Separate requests</dt><dd>Genre recommendations and audits, generating baselines, revisions, or anchors, translating a Korean anchor into English, and generating, refining, or replacing a plot suggestion. Automatic Random Box can add requests to prepare a candidate and check it before applying.</dd></div>
+      <div><dt>Part of your roleplay request</dt><dd>Persistent genre and character anchors and queued corrections add instructions to the normal roleplay request. The added text counts toward that model’s input tokens.</dd></div>
+      <div><dt>Uses saved data</dt><dd>Opening audit results, selecting manual reinforcement, comparing or copying baselines, and saving or loading a plot from the shelf make no AI request.</dd></div>
+    </dl></div>
+  </details>
+  <details id="jev" data-find="jev typesafe nano gpt nanogpt API key provider test connection setup">
+    <summary>Connect Jev for audits</summary>
+    <div class="detail-content">
+      <p>In global settings, open <strong>Jev Audit</strong>, read and accept the notice, then choose <strong>TypeSafe</strong> or <strong>NanoGPT</strong>. Enter that provider’s API key, select <strong>Save Key</strong>, and run <strong>Test Connection</strong>.</p>
+      <p>Jev assesses genre and character. Your audit profile’s model writes the reasoning and corrections. StoryBooster uses its basic audit if Jev is unavailable. The selected provider receives the roleplay context and baseline used for the assessment. The key is stored in plain text in this browser.</p>
+    </div>
+  </details>
+  <details id="connection-check" data-find="API connection failed broken missing model profile error 401 unauthorized timeout diagnosis log response format troubleshoot">
+    <summary>Troubleshoot an audit or plot connection</summary>
+    <div class="detail-content"><ol class="steps">
+      <li>Open <strong>Error Diagnostic Log</strong> in global settings and check which operation failed.</li>
+      <li>Check that operation’s connection profile. If it disappeared from the list, select a profile again or choose <strong>Use Current Chat Connection</strong>.</li>
+      <li>For an authentication error, check the key for that connection. For a timeout, check connectivity and the provider’s response. If only Jev has disconnected, run <a href="#jev">the Jev connection test</a>.</li>
+    </ol></div>
+  </details>
+  <details id="settings-options" data-find="English Korean output language token limit errors prompt inspector view injection character card change alerts">
+    <summary>Output language, plot tokens, and diagnostics</summary>
+    <div class="detail-content"><dl class="setting-list">
+      <div><dt>Output Language</dt><dd>Choose Korean or English for content generated by the extension, including character baselines, genre recommendation explanations, and plot suggestions.</dd></div>
+      <div><dt>Plot Generation Tokens</dt><dd>Caps output for plot suggestions. The default is 1,200, with a range of 200–4,000. If the output is cut off, StoryBooster can make one retry with a higher limit.</dd></div>
+      <div><dt>Character Card Change Alerts</dt><dd>Prompts you to review the baseline when the card’s description, personality, or example dialogue changes.</dd></div>
+      <div><dt>Injected Prompts</dt><dd>Shows the current genre, character, correction, and plot instructions and their approximate input size.</dd></div>
+      <div><dt>Error Diagnostic Log</dt><dd>Identifies the operation and connection that failed. If a profile is missing, select it again or use the current chat connection. Copy the report when asking for help with an error.</dd></div>
+    </dl></div>
+  </details>
+</section>
+
+<section class="manual-section" id="genre" data-find="genre anchor combine settings tone" aria-labelledby="genre-title">
+  <h2 id="genre-title"><span aria-hidden="true">🎭</span> Genre Booster</h2>
+  <p class="section-intro">Helps your genre come through in the atmosphere and in what characters care about and choose to do.</p>
+  <div class="topic" id="genre-selection" data-find="select choose apply main primary supporting genre combo anchor status">
+    <h3>Set the genre for this chat</h3>
+    <ol class="steps">
+      <li>In the <strong>Genre Booster</strong> tab, choose a <strong>Primary Genre</strong> to set the story’s direction.</li>
+      <li>Optionally add a <strong>Supporting Genre</strong> for extra atmosphere or worldbuilding. It comes through where the scene gives it room.</li>
+      <li>When you see <strong>Boosting Active</strong>, a short English <strong>genre anchor</strong> will guide regular replies. The choice is saved for this chat.</li>
+    </ol>
+    <p class="outcome"><strong>Example combination</strong> Fantasy can make the world’s magic and customs central to events. A supporting Mystery genre brings out clues, concealed motives, and unresolved questions when they fit.</p>
+  </div>
+  <div class="topic" id="genre-recommend" data-find="recommend analyze roleplay custom add create new genre">
+    <h3>Get a recommendation or add a custom genre</h3>
+    <dl class="setting-list">
+      <div><dt>Analyze Current Roleplay</dt><dd>Get a recommendation based on the recent chat. It may suggest a primary genre alone. Select <strong>Apply Recommendation</strong> when you want to use the result.</dd></div>
+      <div><dt>Add a Custom Genre</dt><dd>Enter a name and describe the mood or type of development you want. Select <strong>Add to Genre List</strong> to make it available in other chats too.</dd></div>
+    </dl>
+  </div>
+  <details id="genre-audit" data-find="genre audit primary lens expression depth texture density dormant unused">
+    <summary>The four genre audit items</summary>
+    <div class="detail-content">
+      <p><strong>Audit Now</strong> checks up to 10 recent AI replies and the message that preceded each reply.</p>
+      <dl class="setting-list">
+        <div><dt>Primary genre</dt><dd>Whether the main genre shapes the events and the characters’ decisions.</dd></div>
+        <div><dt>Supporting lens</dt><dd>Whether the supporting genre adds atmosphere or tension where appropriate. The result can be <strong>Dormant</strong> if the scene offers no opening or <strong>Unused</strong> if you chose no supporting genre.</dd></div>
+        <div><dt>Genre expression</dt><dd>Whether descriptions, actions, and events fit the chosen genre.</dd></div>
+        <div><dt>Scene density</dt><dd>Whether space, sensory detail, actions, and their consequences make the scene concrete.</dd></div>
+      </dl>
+    </div>
+  </details>
+  <details id="genre-catalog" data-find="genre list catalog presets types mood setting world 36">
+    <summary>All 36 built-in genres</summary>
+    <div class="detail-content catalog"><h4>Story genres</h4><dl class="setting-list catalog-list"><div id="genre-slice_of_life" data-find><dt>Slice of Life</dt><dd>Daily routines and small needs gradually change situations and relationships.</dd></div>
+<div id="genre-romance" data-find><dt>Romance</dt><dd>Attraction and changes in relationships give scenes their meaning.</dd></div>
+<div id="genre-romcom" data-find><dt>Romantic Comedy</dt><dd>Romantic developments and character-driven situational comedy go hand in hand.</dd></div>
+<div id="genre-drama" data-find><dt>Drama</dt><dd>Conflicting desires, difficult choices, and their emotional fallout shape the story.</dd></div>
+<div id="genre-mystery" data-find><dt>Mystery</dt><dd>Clues, contradictions, hidden motives, and unresolved questions drive the scene.</dd></div>
+<div id="genre-action" data-find><dt>Action</dt><dd>Position, movement, speed, immediate threats, and consequences are clear.</dd></div>
+<div id="genre-adventure" data-find><dt>Adventure</dt><dd>Travel, exploration, discoveries, and obstacles open up the world and what characters can do.</dd></div>
+<div id="genre-horror" data-find><dt>Horror</dt><dd>Sensory signs, uncertain threats, and vulnerability build fear.</dd></div>
+<div id="genre-thriller" data-find><dt>Thriller</dt><dd>Pursuit, reversals, time pressure, and narrowing choices build urgency.</dd></div>
+<div id="genre-crime" data-find><dt>Crime</dt><dd>Crimes, evidence, cover-ups, and deals affect trust, power, and accountability.</dd></div>
+<div id="genre-psychological" data-find><dt>Psychological</dt><dd>Repression, self-deception, vulnerability, and differing perceptions come through in dialogue and behavior.</dd></div>
+<div id="genre-political_intrigue" data-find><dt>Political Intrigue</dt><dd>Competing interests, alliances, reputation, negotiation, and power shape what happens.</dd></div>
+<div id="genre-survival" data-find><dt>Survival</dt><dd>Resources, injury, terrain, time, and practical trade-offs matter.</dd></div>
+<div id="genre-coming_of_age" data-find><dt>Coming-of-Age</dt><dd>Mistakes, responsibility, and shifting values leave a mark on later actions and relationships.</dd></div>
+<div id="genre-tragedy" data-find><dt>Tragedy</dt><dd>Desires, flaws, and choices with lasting consequences shape the story.</dd></div></dl>
+<h4>Moods and tones</h4><dl class="setting-list catalog-list"><div id="genre-comedy" data-find><dt>Comedy</dt><dd>Timing, contrasting attitudes, misunderstandings, and unexpected reactions create humor.</dd></div>
+<div id="genre-angst" data-find><dt>Angst</dt><dd>Pain, longing, misunderstandings, and relationship wounds build over time.</dd></div>
+<div id="genre-dark" data-find><dt>Dark</dt><dd>Unease, moral uncertainty, and difficult consequences carry weight.</dd></div>
+<div id="genre-dead_dove" data-find><dt>Dead Dove: Do Not Eat</dt><dd>Disturbing themes stay consistent, and their consequences are taken seriously.</dd></div>
+<div id="genre-healing" data-find><dt>Healing</dt><dd>Care, safety, honest recovery, and small signs of hope come forward.</dd></div>
+<div id="genre-suspense" data-find><dt>Suspense</dt><dd>Incomplete information and the possibility of failure gradually build tension.</dd></div>
+<div id="genre-gothic" data-find><dt>Gothic</dt><dd>Decay, buried history, and unease beneath beauty shape the atmosphere.</dd></div>
+<div id="genre-noir" data-find><dt>Noir</dt><dd>Moral ambiguity, divided loyalties, and social corruption influence the story.</dd></div>
+<div id="genre-cozy" data-find><dt>Cozy</dt><dd>Familiar places and routines make room for low-stakes changes in relationships.</dd></div>
+<div id="genre-melancholic" data-find><dt>Melancholic</dt><dd>Longing, absence, memory, and fading possibilities are treated quietly.</dd></div>
+<div id="genre-sexual_tension" data-find><dt>Sexual Tension</dt><dd>Looks, distance, hints, and restrained contact build unresolved attraction.</dd></div>
+<div id="genre-desire" data-find><dt>Desire</dt><dd>Attraction, longing, restraint, and impulse shape a character’s choices.</dd></div>
+<div id="genre-adult" data-find><dt>NSFW / Explicit Adult</dt><dd>Adult intimacy follows the relationships and direction of the story.</dd></div></dl>
+<h4>World and setting</h4><dl class="setting-list catalog-list"><div id="genre-fantasy" data-find><dt>Fantasy</dt><dd>Magic, culture, and the rules of the world affect everyday life and decisions.</dd></div>
+<div id="genre-scifi" data-find><dt>Science Fiction</dt><dd>Technology, social structures, and unfamiliar environments shape lives and relationships.</dd></div>
+<div id="genre-historical" data-find><dt>Historical</dt><dd>Objects, social rank, institutions, and customs of the period influence behavior.</dd></div>
+<div id="genre-supernatural" data-find><dt>Supernatural</dt><dd>Uncanny beings and phenomena follow consistent rules and carry consequences.</dd></div>
+<div id="genre-urban_fantasy" data-find><dt>Urban Fantasy</dt><dd>Modern city life intersects with hidden magic, communities, and rules.</dd></div>
+<div id="genre-cyberpunk" data-find><dt>Cyberpunk</dt><dd>Technology, surveillance, corporate power, body modification, and control of information drive the story.</dd></div>
+<div id="genre-post_apocalyptic" data-find><dt>Post-Apocalyptic</dt><dd>Scarcity, ruins, surviving communities, and the conflicts of rebuilding shape decisions.</dd></div>
+<div id="genre-eastern_fantasy" data-find><dt>Eastern Fantasy</dt><dd>East Asian-inspired cosmology, cultivation, clans, duties, martial arts, and social orders shape the world.</dd></div></dl></div>
+  </details>
+</section>
+
+<section class="manual-section" id="character" data-find="character settings baseline summarize card voice persona" aria-labelledby="character-title">
+  <h2 id="character-title"><span aria-hidden="true">👤</span> Character Booster</h2>
+  <p class="section-intro">Helps preserve a character’s voice, motivations, and reactions to different people. It can also check whether recent replies fit the character you set up.</p>
+  <ol class="steps">
+    <li>Open <strong>Character Booster → Summarize All</strong>. StoryBooster reads the card’s <strong>description, personality, and example dialogue</strong> to generate a baseline and anchor. Use it in a one-on-one chat with a character selected.</li>
+    <li>Review the baseline. If you have several versions, choose one under <strong>Baseline for This Chat</strong>.</li>
+    <li>When the anchor for that version is ready and you see <strong>Boosting Active</strong>, it guides your regular replies.</li>
+  </ol>
+  <dl class="setting-list">
+    <div><dt>Character baseline</dt><dd>Seven sections describing the character. <strong>Audits</strong> compare recent replies against this reference.</dd></div>
+    <div><dt>Persistent character anchor</dt><dd>A condensed set of instructions on voice, motives, behavior, and relationships that goes into <strong>regular roleplay replies</strong>.</dd></div>
+  </dl>
+  <details id="character-check" data-find="OOC out of character wrong voice inaccurate personality character acting different check">
+    <summary>When a character speaks or acts differently than expected</summary>
+    <div class="detail-content"><ol class="steps">
+      <li>Check that <strong>Baseline for This Chat</strong> is set to the version you want.</li>
+      <li>If you recently edited the baseline, <a href="#anchor-edit">refresh the persistent anchor</a> and look for <strong>Boosting Active</strong>.</li>
+      <li>If particular replies still feel wrong, select <strong>Audit Now</strong> and read the evidence. You can <a href="#audit-results">reinforce specific items for the next reply</a>.</li>
+    </ol></div>
+  </details>
+  <h3>When your character changes</h3>
+  <dl class="setting-list">
+    <div><dt>You edited the card</dt><dd>When the change alert appears, select <strong>Analyze Again</strong> to use the revised card or <strong>Keep Current Baseline</strong> to continue with your existing reference.</dd></div>
+    <div><dt>The character changed during roleplay</dt><dd>Under <strong>Create a New Version</strong>, choose <strong>Draft a Revision from Your Request</strong> to describe the change or <strong>Detect Recent Changes</strong> to find lasting developments.</dd></div>
+    <div><dt>You want a change in only this chat</dt><dd>Select <strong>Copy Current Baseline</strong> and edit the copy. Chats using the same saved version share changes to that version.</dd></div>
+  </dl>
+  <details id="character-revision" data-find="new version revision update changes automatic detect save draft character growth">
+    <summary>Review a draft and save it as a new version</summary>
+    <div class="detail-content">
+      <ol class="steps">
+        <li><strong>Draft a Revision from Your Request</strong> uses the direction you enter. <strong>Detect Recent Changes</strong> checks the current baseline, up to 20 recent AI replies, and the preceding user messages for lasting changes.</li>
+        <li>Review the proposed changes. Select the items to keep or edit the draft. Pinned items retain their current text.</li>
+        <li><strong>Save Selected Items as a New Version</strong> generates a new anchor and selects the new version for this chat.</li>
+      </ol>
+      <p>Generating the draft and generating the new anchor are separate requests. You can keep up to 10 revised versions per character.</p>
+    </div>
+  </details>
+  <details id="anchor-edit" data-find="anchor refresh regenerate edit pencil pin 2400 3600 translation English Korean character">
+    <summary>The seven baseline fields and anchor editing</summary>
+    <div class="detail-content">
+      <p>The baseline covers <strong>Core Identity, Personality and Traits, Values and Boundaries, Goals and Motivations, Behavior and Decision-Making, Dialogue and Emotional Expression, and Relationship Responses</strong>.</p>
+      <ul class="compact-list">
+        <li><strong>📌</strong> Pins an item so it stays the same when you summarize all fields again.</li>
+        <li><strong>✏️</strong> Edits an item manually. <strong>↻</strong> Regenerates just that item. Editing the original creates a revised version.</li>
+        <li>To use your edits in regular replies, select <strong>↻</strong> beside the <strong>Persistent Character Anchor</strong> to refresh it.</li>
+      </ul>
+      <p>You can edit the anchor itself. Direct input in Korean or English is limited to 2,400 characters. Korean input is translated to English, and the translated anchor can be up to 3,600 characters. The English version is used in roleplay.</p>
+    </div>
+  </details>
+  <details id="baseline-compare" data-find="baseline compare copy JSON backup restore export import versions A B">
+    <summary>Compare, copy, back up, or restore baselines</summary>
+    <div class="detail-content">
+      <ol class="steps">
+        <li>Open <strong>Compare and Edit Saved Baselines</strong>, select A and B, then choose <strong>Load Comparison</strong>.</li>
+        <li>Use <strong>Copy A Item</strong> or <strong>Copy B Item</strong> to transfer an item to the opposite draft. You can also edit the drafts directly.</li>
+        <li>Select <strong>Save A</strong> or <strong>Save B</strong>. Check which version this chat uses and refresh its persistent anchor when needed.</li>
+      </ol>
+      <p><strong>Baseline Backup and Restore</strong> exports or imports baselines and anchors as JSON. Comparing, copying, and saving a draft use no AI request.</p>
+    </div>
+  </details>
+  <details id="character-audit" data-find="character audit OOC interpretation agency relationships continuity repetition deferred examples">
+    <summary>Character audit items and an example</summary>
+    <div class="detail-content">
+      <p>The audit compares the selected baseline with up to 10 recent AI replies and the user messages that preceded them.</p>
+      <dl class="setting-list">
+        <div><dt>Character consistency</dt><dd>Whether speech, actions, and choices fit the character and the situation.</dd></div>
+        <div><dt>Character interpretation</dt><dd>Whether the replies flatten the character by leaning too heavily on one trait.</dd></div>
+        <div><dt>Agency</dt><dd>Whether the character makes decisions and acts on their own motives.</dd></div>
+        <div><dt>Relationship response</dt><dd>Whether reactions reflect the trust, distance, tension, and boundaries built up so far.</dd></div>
+        <div><dt>Continuity</dt><dd>Whether earlier actions, dialogue, emotions, and consequences carry forward.</dd></div>
+        <div><dt>Repetition</dt><dd>Whether phrasing, actions, or relationship reactions repeat mechanically.</dd></div>
+      </dl>
+      <p class="outcome"><strong>Characters can react differently in different situations</strong> A usually playful character might get serious before a major decision. Joking on an ordinary day fits that baseline. Repeatedly using jokes to put off a major decision can be grounds for a correction in that scene.</p>
+    </div>
+  </details>
+</section>
+
+<section class="manual-section" id="plot" data-find="plot event generator development apply story progression" aria-labelledby="plot-title">
+  <h2 id="plot-title"><span aria-hidden="true">🎲</span> Plot Booster</h2>
+  <p class="section-intro">Create an event that fits the scene or develop your own idea. You can choose an event category or give the AI a direction you already have in mind.</p>
+  <div class="topic" id="plot-generate" data-find="new event generate apply inject insert write plot next scene input">
+    <h3>Create and apply an event</h3>
+    <ol class="steps">
+      <li>In <strong>Free Generation</strong>, choose a category and select <strong>Generate Event</strong>. If you have an idea, select <strong>My Idea → Write a Plot from My Idea</strong>.</li>
+      <li>Read the suggestion and edit it in the result field as needed. <strong>Refine</strong> develops the same direction. <strong>New Direction</strong> generates a different take.</li>
+    </ol>
+    <dl class="setting-list">
+      <div><dt>Insert into Input</dt><dd>Moves the suggestion to the chat input so you can edit it and send it yourself.</dd></div>
+      <div><dt>Inject and Generate Reply</dt><dd>Uses the event once to generate a reply with the current chat model. The events in that reply carry forward as part of the conversation.</dd></div>
+      <div><dt>Save for Later</dt><dd>Saves the suggestion to the plot shelf for this chat.</dd></div>
+    </dl>
+    <p class="outcome"><strong>Picking a category</strong> Try <strong>Everyday Occasion</strong> for a small development, <strong>Secrets and Clues</strong> for a new question to investigate, or <strong>Third-Party Intervention</strong> when you want another person to enter the scene.</p>
+  </div>
+  <details id="plot-catalog" data-find="plot category categories types event custom catalog 12">
+    <summary>All 12 built-in plot categories</summary>
+    <div class="detail-content catalog">
+      <dl class="setting-list catalog-list"><div id="plot-discovery" data-find><dt>Information and Discovery</dt><dd>A new fact or piece of information changes what the characters can understand or do.</dd></div>
+<div id="plot-clue" data-find><dt>Secrets and Clues</dt><dd>A secret, trace, or contradiction leaves a new question to investigate.</dd></div>
+<div id="plot-npc" data-find><dt>Third-Party Intervention</dt><dd>Another character intervenes for a reason of their own, changing the immediate situation.</dd></div>
+<div id="plot-opportunity" data-find><dt>Goals and Choices</dt><dd>A goal, proposal, or dilemma gives a character a decision to make.</dd></div>
+<div id="plot-obstacle" data-find><dt>Conflicts and Obstacles</dt><dd>A believable resistance, clash of desires, or practical obstacle emerges from the scene.</dd></div>
+<div id="plot-relationship" data-find><dt>Relationship Shift</dt><dd>Trust, distance, obligations, intimacy, status, or power shifts between characters.</dd></div>
+<div id="plot-emotion" data-find><dt>Emotion in Action</dt><dd>An emotion grounded in the scene shows through in a way that suits the character.</dd></div>
+<div id="plot-environment" data-find><dt>Situation Shift</dt><dd>A change in place, time, weather, access, or similar conditions affects the scene.</dd></div>
+<div id="plot-consequence" data-find><dt>Consequences and Aftermath</dt><dd>The result of an earlier choice, promise, conflict, or action reaches the present scene.</dd></div>
+<div id="plot-everyday" data-find><dt>Everyday Occasion</dt><dd>An ordinary need, task, or routine creates a small opening for interaction or change.</dd></div>
+<div id="plot-world" data-find><dt>World and Factions</dt><dd>An institution, faction, custom, law, or condition of the world affects the scene.</dd></div>
+<div id="plot-wildcard" data-find><dt>Unexpected Variable</dt><dd>An unexpected development grows out of the current situation.</dd></div></dl>
+      <p>For a direction you use often, open <strong>Add a Custom Plot Category</strong> and save a name and description. The category will also be available in other chats.</p>
+    </div>
+  </details>
+  <details id="plot-shelf" data-find="plot shelf save later history recent recommendations import export ideas load backup">
+    <summary>Recent suggestions and the plot shelf</summary>
+    <div class="detail-content">
+      <p>Open <strong>🕘 Recent Suggestions</strong> at the top of the plot tab to retrieve up to five recent suggestions from this chat.</p>
+      <p>The <strong>Plot Idea Shelf</strong> holds up to 50 entries per chat. Choose <strong>Save for Later</strong> from a suggestion or <strong>Write an Idea</strong> on the shelf.</p>
+      <p>To use a saved idea, select <strong>Load into Plot Editor</strong>. To move ideas to another chat, choose the entries in <strong>Export/Import File</strong>. Saving, editing, and loading use no AI request.</p>
+    </div>
+  </details>
+  <details id="secret-mode" data-find="secret mode surprise random box crazy question hidden no preview">
+    <summary>Continue immediately with Secret Mode</summary>
+    <div class="detail-content">
+      <p>In <strong>Free Generation</strong>, turn on <strong>Secret Mode</strong>, then choose an option. The event goes straight into the next roleplay reply.</p>
+      <dl class="setting-list">
+        <div><dt>Generate Event</dt><dd>Use your chosen category and discover the result in the reply.</dd></div>
+        <div><dt>Random Box</dt><dd>Discover an event that fits the scene. The category and result stay hidden until the reply.</dd></div>
+        <div><dt>Crazy Random Box</dt><dd>Get one hard-to-predict event in the current situation.</dd></div>
+        <div><dt>Question Box</dt><dd>The character asks a new question at the current time and place. The button displays the current character’s name.</dd></div>
+      </dl>
+    </div>
+  </details>
+  <details id="automatic-plot" data-find="automatic auto random box not appearing does not trigger waiting event ready cancel prepare interval">
+    <summary>Enable Automatic Random Box and check its status</summary>
+    <div class="detail-content">
+      <ol class="steps">
+        <li>Turn on <strong>Plot Booster</strong> and choose an <strong>Automatic Audit Interval</strong> in global settings.</li>
+        <li>In the desired chat, open <strong>Plot → Automatic Random Box → Allow Automatic Random Box in This Chat</strong>.</li>
+        <li>The same panel shows how many replies remain until the next check and the last result. When it says <strong>Event Ready</strong>, <strong>Cancel This Random Box</strong> skips that particular candidate.</li>
+      </ol>
+      <p>During an automatic audit, StoryBooster prepares a candidate when there’s a natural opening for an event. Just before the next reply, it checks the latest input. A suitable candidate goes into that reply once. The existing scene can continue when there’s no suitable opening.</p>
+    </div>
+  </details>
+</section>
+
+<footer class="guide-footer">
+  <p>For StoryBooster v1.7.12</p>
+  <div class="footer-links"><a href="https://app.notion.com/p/3b0dda2eb3c28137b26bc092311c0ac8">Original Notion guide (Korean)</a><a href="#top">Back to top ↑</a></div>
+</footer>
+
+  </template>
+  <script id="guide-script">function setupCopy(english) {
+  const installLink = document.getElementById("install-url");
+  const copyButton = document.getElementById("copy-install");
+  const status = document.getElementById("copy-status");
+  const copiedMessage = english ? "Installation URL copied." : "설치 주소를 복사했어요.";
+  const manualCopyMessage = english ? "Long-press or right-click the installation link to copy its address."
+    : "설치 링크를 길게 누르거나 우클릭해 주소를 복사해 주세요.";
+
+  copyButton.addEventListener("click", async () => {
+    const url = installLink.getAttribute("href");
+    try {
+      await navigator.clipboard.writeText(url);
+      status.textContent = copiedMessage;
+      return;
+    } catch {
+      // Local HTML previews can block clipboard access.
+    }
+
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(installLink);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    let copied = false;
+    try {
+      copied = document.execCommand?.("copy") === true;
+    } catch {
+      // Leave the URL selected for manual copying.
+    }
+    if (copied) selection?.removeAllRanges();
+    status.textContent = copied ? copiedMessage : manualCopyMessage;
+  });
+  copyButton.hidden = false;
+}
+
+function setupTheme() {
+  const themeToggle = document.getElementById("theme-toggle");
+  if (themeToggle) {
+    const root = document.documentElement;
+    themeToggle.hidden = false;
+    themeToggle.addEventListener("click", () => {
+      const next = root.dataset.theme === "dark" ? "light" : "dark";
+      root.dataset.theme = next;
+      themeToggle.setAttribute("aria-pressed", String(next === "dark"));
+      try { localStorage.setItem("storybooster-guide-theme", next); }
+      catch { /* The toggle still works when the browser blocks storage. */ }
+    });
+  }
+}
+
+function normalizeSearch(text) {
+  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function compactSearch(text) {
+  return normalizeSearch(text).replaceAll(" ", "");
+}
+
+function findTopics(topics, rawQuery, english) {
+  const query = normalizeSearch(rawQuery);
+  if (!query) return [];
+  const stopWords = new Set(english ? ["how", "do", "i", "the", "a", "to", "is", "my", "and", "for", "why", "can", "s"]
+    : ["어떻게", "하는", "방법", "할", "수", "있나요", "되나요", "왜", "안", "돼", "떠요", "나와요", "나와", "켰는데", "해요", "할까요"]);
+  const words = query.split(" ");
+  const terms = words.filter(word => !stopWords.has(word)).map(word =>
+    word.length > 3 ? word.replace(/(?:에서|하고|하면|거나|는지|으로|까지|마다|을|를|은|는|이|가)$/u, "") : word);
+  const needles = terms.length ? terms : words;
+  const phrase = needles.join("");
+  return topics.map(topic => {
+    const { titleKey, aliasKey, bodyKey } = topic;
+    if (!needles.every(term => titleKey.includes(term) || aliasKey.includes(term) || bodyKey.includes(term))) return null;
+    const score = (titleKey === phrase ? 70 : titleKey.includes(phrase) ? 20 : 0) +
+      (aliasKey.includes(phrase) ? 12 : 0) + needles.reduce((sum, term) => sum +
+        (titleKey.includes(term) ? 9 : aliasKey.includes(term) ? 6 : 1), 0);
+    const excerpt = topic.lines.find(line => needles.every(term => compactSearch(line).includes(term))) ||
+      topic.lines.find(line => needles.some(term => compactSearch(line).includes(term))) || topic.lines[0] || "";
+    return { topic, score, excerpt };
+  }).filter(Boolean).sort((a, b) => b.score - a.score);
+}
+
+function revealTarget(id) {
+  const target = document.getElementById(id);
+  if (!target) return false;
+  let ancestor = target.closest("details");
+  let opened = false;
+  while (ancestor) {
+    if (!ancestor.open) {
+      ancestor.open = true;
+      opened = true;
+    }
+    ancestor = ancestor.parentElement?.closest("details");
+  }
+  return opened;
+}
+
+function revealHash(scroll = false) {
+  let id;
+  try {
+    id = decodeURIComponent(window.location.hash.slice(1));
+  } catch {
+    return;
+  }
+  const opened = revealTarget(id);
+  if (opened || scroll) document.getElementById(id)?.scrollIntoView();
+}
+
+function setupSearch(search, english) {
+  const form = document.getElementById("search-form");
+  const input = document.getElementById("guide-query");
+  const results = document.getElementById("search-results");
+  const count = document.getElementById("search-count");
+  const clear = document.getElementById("search-clear");
+  const jump = document.getElementById("search-jump");
+  const heading = ":scope > h2, :scope > h3, :scope > summary, :scope > dt";
+  const clean = text => text.replace(/\s+/g, " ").trim();
+  const topics = [...document.querySelectorAll("[data-find]")].map(section => {
+    const title = clean(section.querySelector(heading).textContent);
+    const contextHeading = section.closest(".manual-section")?.querySelector(":scope > h2");
+    const scope = contextHeading ? clean(contextHeading.textContent) : (english ? "Installation" : "설치");
+    const lines = [...section.querySelectorAll("p, li, dd")]
+      .filter(line => line.closest("[data-find]") === section)
+      .map(line => clean(line.textContent)).filter(Boolean);
+    return { id: section.id, title, scope, lines, titleKey: compactSearch(title),
+      aliasKey: compactSearch(section.dataset.find), bodyKey: compactSearch(lines.join(" ")) };
+  });
+
+  function updateSearch() {
+    const rawQuery = input.value.trim();
+    const found = findTopics(topics, rawQuery, english);
+    clear.hidden = input.value.length === 0;
+    results.hidden = found.length === 0;
+    if (!rawQuery) count.textContent = "";
+    else if (english) count.textContent = !found.length ? "No matches. Try a shorter search, such as ‘anchor’ or ‘deferred’."
+      : found.length > 7 ? `Top 7 of ${found.length} matches` : `${found.length} ${found.length === 1 ? "match" : "matches"}`;
+    else count.textContent = !found.length ? "일치하는 항목이 없어요. ‘보류’나 ‘앵커’처럼 짧게 검색해 보세요."
+      : found.length > 7 ? `${found.length}개 중 관련도가 높은 7개` : `${found.length}개 항목`;
+    const entries = found.slice(0, 7).map(({ topic, excerpt }) => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      const title = document.createElement("strong");
+      const scope = document.createElement("span");
+      const description = document.createElement("p");
+      link.setAttribute("href", "#" + topic.id);
+      title.textContent = topic.title;
+      scope.textContent = topic.scope;
+      description.textContent = excerpt.length > 115 ? excerpt.slice(0, 112).trimEnd() + "…" : excerpt;
+      description.hidden = !excerpt;
+      link.append(title, scope, description);
+      item.append(link);
+      return item;
+    });
+    results.replaceChildren(...entries);
+  }
+
+  input.addEventListener("input", updateSearch);
+  clear.addEventListener("click", () => {
+    input.value = "";
+    updateSearch();
+    input.focus();
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    results.querySelector("a")?.focus();
+  });
+  jump.addEventListener("click", () => input.focus({ preventScroll: true }));
+  search.hidden = false;
+  jump.hidden = false;
+}
+
+function initializeGuide() {
+  const guide = document.querySelector("main.guide");
+  const views = {
+    ko: document.createDocumentFragment(),
+    en: document.getElementById("guide-english").content
+  };
+  const initialized = new Set();
+  const skipLink = document.querySelector(".skip-link");
+  const description = document.querySelector('meta[name="description"]');
+  const korean = { title: document.title, skip: skipLink.textContent, description: description.content };
+  let locale = "ko";
+
+  function showLanguage(next, switched = false) {
+    if (next !== locale) {
+      views[locale].append(...guide.childNodes);
+      guide.append(views[next]);
+      locale = next;
+    }
+
+    const english = locale === "en";
+    document.documentElement.lang = locale;
+    document.title = english ? "StoryBooster User Guide" : korean.title;
+    skipLink.textContent = english ? "Skip to installation" : korean.skip;
+    description.content = english
+      ? "Install StoryBooster for SillyTavern and learn to use the Genre, Character, and Plot Boosters."
+      : korean.description;
+
+    const languageSwitch = document.getElementById("language-switch");
+    if (!initialized.has(locale)) {
+      setupCopy(english);
+      setupTheme();
+      setupSearch(document.getElementById("guide-search"), english);
+      languageSwitch.hidden = false;
+      languageSwitch.addEventListener("click", () => showLanguage(locale === "en" ? "ko" : "en", true));
+      initialized.add(locale);
+    }
+    const theme = document.getElementById("theme-toggle");
+    theme.setAttribute("aria-pressed", String(document.documentElement.dataset.theme === "dark"));
+
+    if (switched) {
+      // Android opens downloads at content: URLs. Keep those URLs intact.
+      if (["http:", "https:"].includes(window.location.protocol)) {
+        try {
+          const url = new URL(window.location.href);
+          if (english) url.searchParams.set("lang", "en");
+          else url.searchParams.delete("lang");
+          window.history.replaceState(window.history.state, "", url);
+        } catch { /* The translated guide is already visible. */ }
+      }
+      languageSwitch.focus({ preventScroll: true });
+    }
+    revealHash(switched);
+  }
+
+  document.addEventListener("click", event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (link) revealTarget(link.getAttribute("href").slice(1));
+  });
+  window.addEventListener("hashchange", () => revealHash());
+  const choice = new URLSearchParams(window.location.search).get("lang");
+  showLanguage(choice === "en" ? "en" : "ko");
+}
+
+initializeGuide();
+</script>
+</body>
+</html>
